@@ -212,9 +212,19 @@ async function ask(c,status,extra,mo){
   if(code)prompt+="Código atual do app:\n```html\n"+code.slice(0,extra?3000:5000)+"\n```\n\n";
   ch.slice(-6).forEach((m,i,arr)=>{prompt+=(m.role==="user"?"### Usuário:\n":"### "+c.name+":\n")+m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]").slice(0,1200)+(i===arr.length-1&&extra?"\n"+extra:"")+"\n\n"});
   prompt+="### "+c.name+":\n";
-  const body={prompt,params:{max_context_length:4096,max_length:+c.len||1024,temperature:.4,top_p:.9,rep_pen:1.05,stop_sequence:["### Usuário:","### "+c.name+":"]},slow_workers:true};
-  const mm=mo||(c.model!=="__auto"?c.model:"");if(mm)body.models=[mm];
-  const j=await jfetch(HORDE+"/generate/text/async",{method:"POST",headers:{"Content-Type":"application/json",apikey:S.key||"0000000000","Client-Agent":"devzap:3.0:user"},body:JSON.stringify(body)});
+  const mm=mo||(c.model!=="__auto"?c.model:"");
+  const tries=[{m:mm,ctx:4096,len:+c.len||1024},{m:mm,ctx:4096,len:512},{m:mm,ctx:2048,len:256},{m:"",ctx:2048,len:256}];
+  let j=null,lastErr=null;
+  for(const t of tries){
+    const pr=t.ctx<4096?prompt.slice(0,2500)+"\n\n"+prompt.slice(-2800):prompt;
+    const body={prompt:pr,params:{max_context_length:t.ctx,max_length:t.len,temperature:.4,top_p:.9,rep_pen:1.05,stop_sequence:["### Usuário:","### "+c.name+":"]},slow_workers:true};
+    if(t.m)body.models=[t.m];
+    try{
+      j=await jfetch(HORDE+"/generate/text/async",{method:"POST",headers:{"Content-Type":"application/json",apikey:S.key||"0000000000","Client-Agent":"devzap:4.1:user"},body:JSON.stringify(body)});
+      break;
+    }catch(e){lastErr=e;if(!/worker|serve|context|length|model/i.test(e.message))throw e;status("tentando outro modelo...")}
+  }
+  if(!j)throw lastErr;
   const t0=Date.now();
   while(true){
     await sleep(2500);
@@ -234,7 +244,7 @@ async function send(){
   const status=x=>{if(S.cur===id)$("hS").textContent=x};
   try{
     const pr=await prepare(t,pend,status);
-    const mo=c.model==="__auto"?pickModel(pr.task):null;
+    const mo=c.model==="__auto"?pickModel(pr.task):null;if(pr.extra)c._v=1;
     if(mo)pre="🧭 "+pr.label+" → "+mo.replace(/^.*\//,"")+"\n";
     status("digitando...");
     const out=await ask(c,status,pr.extra,mo);
@@ -541,7 +551,7 @@ function pickModel(task){
   let best=null,bs=-1e9;
   list.forEach(m=>{
     const n=m.name.toLowerCase();let sc=0;
-    const sz=(n.match(/(\d+(?:\.\d+)?)b/)||[0,8])[1]*1;
+    const sz=(n.match(/(\d+(?:\.\d+)?)b/)||[0,8])[1]*1;if(sz<3||/\d+m[-_.]/.test(n)||/270m|0\.6b|1\.7b/.test(n))return;
     if(/coder|code/.test(n))sc+=task==="Código"?50:10;
     if(/qwen|deepseek|llama|mistral|gemma|phi|glm/.test(n))sc+=12;
     if(/rp|roleplay|cydonia|skyfall|artemis|magnum|euryale|drummer|erp|lewd|nsfw|story|fiction/.test(n))sc-=35;
