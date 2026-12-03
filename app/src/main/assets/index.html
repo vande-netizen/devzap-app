@@ -106,11 +106,15 @@ dialog textarea{height:90px;resize:vertical}
   <label>Modelo do AI Horde <button id="cRef" style="font-size:12px;color:#00a884">⟳ atualizar</button></label>
   <select id="cM"></select>
   <label>Provedor desta IA</label>
-  <select id="cProv"><option value="horde">AI Horde (grátis)</option><option value="opencode">OpenCode (chave em Config)</option></select>
+  <select id="cProv"><option value="horde">AI Horde (grátis)</option><option value="pollinations">Pollinations (grátis, sem chave)</option>
+    <option value="gemini">Google Gemini (grátis, vê imagens)</option>
+    <option value="openrouter">OpenRouter (modelos :free)</option>
+    <option value="groq">Groq (grátis, rápido)</option>
+    <option value="opencode">OpenCode (pago)</option></select>
   <div id="ocBox" style="display:none">
-    <label>Modelo do OpenCode (ex.: o nome exato do modelo no seu painel)</label>
-    <input id="cOM" list="ocList" placeholder="ex.: qwen3-coder"><datalist id="ocList"></datalist>
-    <button class="tb" id="ocLoad" style="margin-top:6px">⟳ Listar modelos do OpenCode</button>
+    <label>Modelo desta IA</label>
+    <input id="cOM" list="ocList" placeholder="modelo"><datalist id="ocList"></datalist>
+    <button class="tb" id="ocLoad" style="margin-top:6px">⟳ Listar modelos</button>
   </div>
   <label>Personalidade / instruções</label><textarea id="cP"></textarea>
   <label>Tamanho máx. da resposta (tokens)</label><input id="cL" type="number">
@@ -119,6 +123,9 @@ dialog textarea{height:90px;resize:vertical}
 
 <dialog id="dS">
   <h3>Configurações</h3>
+  <label>Chave do Google Gemini (grátis em aistudio.google.com/apikey)</label><input id="sGe" type="password">
+  <label>Chave do OpenRouter (grátis em openrouter.ai/keys)</label><input id="sOr" type="password">
+  <label>Chave do Groq (grátis em console.groq.com/keys)</label><input id="sGq" type="password">
   <label>Chave da API do OpenCode (oc_sk_...)</label><input id="sO" type="password">
   <label>Plano do OpenCode</label><select id="sP"><option value="payg">Pay-as-you-go</option><option value="go">Go</option></select>
   <label>Chave da API do AI Horde</label><input id="sK">
@@ -215,23 +222,43 @@ async function jfetch(url,opt){
   if(!r.ok)throw new Error((j&&(j.message||j.error))||("HTTP "+r.status));
   return j;
 }
-async function askOC(c,persona,code,ch,um){
-  if(!S.ocKey)throw new Error("Cole a chave do OpenCode em Config.");
-  if(!c.ocModel)throw new Error("Escolha o modelo do OpenCode em Editar.");
-  const msgs=[{role:"system",content:persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,12000)+"\n```":"")}];
-  ch.slice(-8).forEach((m,i,arr)=>{msgs.push({role:m.role==="user"?"user":"assistant",content:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,6000)})});
-  const r=await fetch(ocBase()+"/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+S.ocKey,"x-opencode-session":"ses_devzap_"+c.id},body:JSON.stringify({model:c.ocModel,messages:msgs,max_tokens:8000,temperature:.4})});
-  const t=await r.text();let j=null;try{j=JSON.parse(t)}catch{}
-  if(!r.ok)throw new Error("OpenCode "+r.status+": "+((j&&(j.error&&(j.error.message||j.error)||j.message))||t.slice(0,150))+(r.status===403?" (modelos grátis só funcionam dentro do OpenCode; use um modelo pago ou o plano Go)":""));
-  return j.choices[0].message.content.trim();
+async function askOC(c,persona,code,ch,um,imgs,status){
+  const p=c.provider;
+  const key=KEYOF(p);
+  if(!key)throw new Error("Cole a chave deste provedor em Config.");
+  if(!c.ocModel)throw new Error("Escolha o modelo em Editar.");
+  const sys=persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,p==="pollinations"?6000:12000)+"\n```":"");
+  const hist=ch.slice(-8).map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,6000)}));
+  if(p==="gemini"){
+    const contents=hist.map((h,i)=>{const parts=[{text:h.text}];if(i===hist.length-1&&imgs)imgs.forEach(b=>parts.push({inline_data:{mime_type:"image/jpeg",data:b}}));return{role:h.role==="user"?"user":"model",parts}});
+    const j=await jfetch("https://generativelanguage.googleapis.com/v1beta/models/"+c.ocModel+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:8192}})});
+    return(j.candidates[0].content.parts.map(x=>x.text||"").join("")).trim();
+  }
+  const url=({pollinations:"https://text.pollinations.ai/openai",openrouter:"https://openrouter.ai/api/v1/chat/completions",groq:"https://api.groq.com/openai/v1/chat/completions",opencode:ocBase()+"/openai/v1/chat/completions"})[p];
+  const headers={"Content-Type":"application/json"};
+  if(p!=="pollinations")headers.Authorization="Bearer "+key;
+  if(p==="opencode")headers["x-opencode-session"]="ses_devzap_"+c.id;
+  const body=JSON.stringify({model:c.ocModel,messages:[{role:"system",content:sys},...hist.map(h=>({role:h.role,content:h.text}))],max_tokens:p==="pollinations"?3000:6000,temperature:.4});
+  for(let n=0;n<3;n++){
+    const r=await fetch(url,{method:"POST",headers,body});
+    const t=await r.text();let j=null;try{j=JSON.parse(t)}catch(_e){}
+    const msg=(j&&(j.error&&(j.error.message||j.error)||j.message))||t.slice(0,150);
+    if(p==="pollinations"&&/Retry after (\d+)s/.test(String(msg))&&n<2){
+      let w=+String(msg).match(/Retry after (\d+)s/)[1]+2;
+      while(w>0){status("⏳ limite grátis do Pollinations, aguardando "+w+"s...");await sleep(1000);w--}
+      continue;
+    }
+    if(!r.ok)throw new Error(p+" "+r.status+": "+msg+(r.status===403&&p==="opencode"?" (modelo grátis só funciona dentro do OpenCode)":""));
+    return String(j.choices[0].message.content||"").trim();
+  }
 }
 async function ask(c,status,extra,mo){
   const ch=S.chats[c.id]||[];
   const code=lastHtml(c.id);
   const persona=/Você programa apps/.test(c.persona)?PERSONA2:c.persona;
   const lastUser=(ch[ch.length-1]||{}).text||"";
-  const um=extra?extra+"\n\nPedido do usuário: "+lastUser:lastUser;
-  if(c.provider==="opencode")return askOC(c,persona,code,ch,um);
+  const um=extra?extra+"\n\nPedido do usuário: "+lastUser:lastUser;const imgs=window.__imgs||null;
+  if(c.provider&&c.provider!=="horde")return askOC(c,persona,code,ch,um,imgs,status);
   let prompt=persona.slice(0,2500)+"\n\n";
   if(code)prompt+="Código atual do app:\n```html\n"+code.slice(0,extra?3000:5000)+"\n```\n\n";
   ch.slice(-6).forEach((m,i,arr)=>{prompt+=(m.role==="user"?"### Usuário:\n":"### "+c.name+":\n")+(i===arr.length-1?um:m.text).replace(/```[\s\S]*?(```|$)/g,"[código enviado]").slice(0,1500)+"\n\n"});
@@ -267,9 +294,9 @@ async function send(){
   const base=c.model?(c.model==="__auto"?"🧭 automático":c.model.replace(/^.*\//,"")):"qualquer modelo";
   const status=x=>{if(S.cur===id)$("hS").textContent=x};
   try{
-    const pr=await prepare(t,pend,status);
-    const mo=(c.provider!=="opencode"&&c.model==="__auto")?pickModel(pr.task):null;if(pr.extra)c._v=1;
-    if(c.provider==="opencode")pre="🧭 "+pr.label+" → OpenCode: "+c.ocModel+"\n";else if(mo)pre="🧭 "+pr.label+" → "+mo.replace(/^.*\//,"")+"\n";
+    const direct=c.provider==="gemini";window.__imgs=null;const pr=await prepare(t,pend,status,direct);
+    const mo=((!c.provider||c.provider==="horde")&&c.model==="__auto")?pickModel(pr.task):null;if(pr.extra)c._v=1;
+    if(c.provider&&c.provider!=="horde")pre="🧭 "+pr.label+" → "+c.provider+": "+c.ocModel+"\n";else if(mo)pre="🧭 "+pr.label+" → "+mo.replace(/^.*\//,"")+"\n";
     status("digitando...");
     const out=await ask(c,status,pr.extra,mo);
     S.chats[id].push({role:"assistant",text:pre+(out||"(sem resposta)"),time:Date.now()});
@@ -615,11 +642,16 @@ async function readSite(url){
   if(!r.ok)throw new Error("HTTP "+r.status);
   return(await r.text()).slice(0,3000);
 }
-async function prepare(t,pend,status){
+async function prepare(t,pend,status,direct){
   let extra="",task="Código",label="Código";
   if(pend){
     task="Visão";
-    if(pend.kind==="image"){
+    if(direct){
+      label="Gemini vê "+(pend.kind==="video"?"o vídeo":"a imagem");status("🖼 Preparando mídia...");
+      if(pend.kind==="image"){const img=await loadImgEl(pend.file);window.__imgs=[toB64(img,img.naturalWidth,img.naturalHeight)]}
+      else window.__imgs=await videoFrames(pend.file);
+      extra=pend.kind==="video"?"[Estes são 4 quadros do vídeo, em ordem.]":"[Veja a imagem anexada.]";
+    }else if(pend.kind==="image"){
       label="Imagem: visão + código";status("🖼 IA de visão analisando a imagem...");
       const img=await loadImgEl(pend.file);
       const cap=await describe(toB64(img,img.naturalWidth,img.naturalHeight));
@@ -659,19 +691,27 @@ function editContact(id){
 $("bAdd").onclick=()=>editContact(null);
 $("bEdit").onclick=()=>editContact(S.cur);
 $("cX").onclick=()=>$("dC").close();
-$("cProv").onchange=()=>{$("ocBox").style.display=$("cProv").value==="opencode"?"":"none"};
+const DEFM={pollinations:"openai-fast",gemini:"gemini-2.0-flash",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:""};
+$("cProv").onchange=()=>{const p=$("cProv").value;$("ocBox").style.display=p==="horde"?"none":"";if(p!=="horde")$("cOM").value=DEFM[p]||""};
 const ocBase=()=>"https://opencode.ai/inference"+((S.ocPlan||"payg")==="go"?"/go":"");
+const KEYOF=p=>({gemini:S.geKey,openrouter:S.orKey,groq:S.gqKey,opencode:S.ocKey,pollinations:"-"})[p];
 $("ocLoad").onclick=async e=>{
-  e.preventDefault();
-  if(!S.ocKey){alert("Cole a chave do OpenCode em Config primeiro.");return}
+  e.preventDefault();const p=$("cProv").value;
+  if(!KEYOF(p)){alert("Cole a chave deste provedor em Config primeiro.");return}
   try{
-    const r=await fetch(ocBase()+"/openai/v1/models",{headers:{Authorization:"Bearer "+S.ocKey}});
-    const j=await r.json();const l=(j.data||[]).map(x=>x.id);
-    if(!l.length)throw new Error(JSON.stringify(j).slice(0,150));
+    let l=[];
+    if(p==="gemini"){const j=await jfetch("https://generativelanguage.googleapis.com/v1beta/models?key="+encodeURIComponent(S.geKey)+"&pageSize=100");l=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/",""))}
+    else if(p==="openrouter"){const j=await jfetch("https://openrouter.ai/api/v1/models");l=j.data.map(m=>m.id).filter(x=>/:free$/.test(x))}
+    else if(p==="groq"){const j=await jfetch("https://api.groq.com/openai/v1/models",{headers:{Authorization:"Bearer "+S.gqKey}});l=j.data.map(m=>m.id)}
+    else if(p==="pollinations"){const j=await jfetch("https://text.pollinations.ai/models");l=j.map(m=>m.name||m)}
+    else{const j=await jfetch(ocBase()+"/openai/v1/models",{headers:{Authorization:"Bearer "+S.ocKey}});l=j.data.map(m=>m.id)}
+    if(!l.length)throw new Error("lista vazia");
     $("ocList").innerHTML="";l.forEach(x=>{const o=document.createElement("option");o.value=x;$("ocList").appendChild(o)});
+    $("cOM").value="";$("cOM").focus();
     alert(l.length+" modelos. Toque no campo de modelo para escolher.");
   }catch(err){alert("Não consegui listar: "+err.message)}
 };
+
 $("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
 $("cOk").onclick=()=>{
   const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,ocModel:$("cOM").value.trim()};
@@ -685,7 +725,7 @@ $("cDel").onclick=()=>{
   $("chat").style.display="none";$("empty").style.display="";document.body.classList.remove("inchat");renderList();
 };
 $("bClr").onclick=()=>{if(confirm("Limpar conversa?")){S.chats[S.cur]=[];save();renderMsgs();renderList()}};
-$("bCfg").onclick=()=>{$("sK").value=S.key;$("sA").value=S.appName||"";$("sO").value=S.ocKey||"";$("sP").value=S.ocPlan||"payg";$("sT").value=S.ghToken||"";$("dS").showModal()};
+$("bCfg").onclick=()=>{$("sK").value=S.key;$("sA").value=S.appName||"";$("sO").value=S.ocKey||"";$("sGe").value=S.geKey||"";$("sOr").value=S.orKey||"";$("sGq").value=S.gqKey||"";$("sP").value=S.ocPlan||"payg";$("sT").value=S.ghToken||"";$("dS").showModal()};
 $("sX").onclick=()=>$("dS").close();
 function pristine(){
   const c=document.documentElement.cloneNode(true);
@@ -701,7 +741,7 @@ $("sSelf").onclick=()=>{
   if(!S.cur){alert("Abra uma conversa primeiro (toque em uma IA) e depois volte em Config.");return}
   $("dS").close();makeApk(pristine(),true);
 };
-$("sOk").onclick=()=>{S.ocKey=$("sO").value.trim();S.ocPlan=$("sP").value;S.key=$("sK").value.trim()||"0000000000";S.appName=$("sA").value.trim()||"Meu App";S.ghToken=$("sT").value.trim();save();$("dS").close()};
+$("sOk").onclick=()=>{S.geKey=$("sGe").value.trim();S.orKey=$("sOr").value.trim();S.gqKey=$("sGq").value.trim();S.ocKey=$("sO").value.trim();S.ocPlan=$("sP").value;S.key=$("sK").value.trim()||"0000000000";S.appName=$("sA").value.trim()||"Meu App";S.ghToken=$("sT").value.trim();save();$("dS").close()};
 $("back").onclick=()=>goList();$("bCfg2").onclick=()=>$("bCfg").click();
 function goList(){S.cur=null;document.body.classList.remove("inchat");$("chat").style.display="none";$("empty").style.display="";renderList()}
 window.__back=function(){
