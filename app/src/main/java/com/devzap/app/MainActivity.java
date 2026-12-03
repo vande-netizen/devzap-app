@@ -18,6 +18,7 @@ import android.widget.EditText;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private ValueCallback<Uri[]> fileCb;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -48,6 +49,18 @@ public class MainActivity extends Activity {
         });
 
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+                try { startActivityForResult(Intent.createChooser(i, "Escolher"), 1); }
+                catch (Exception e) { fileCb = null; return false; }
+                return true;
+            }
             @Override
             public boolean onJsAlert(WebView v, String url, String msg, final JsResult r) {
                 new AlertDialog.Builder(MainActivity.this).setMessage(msg)
@@ -92,6 +105,16 @@ public class MainActivity extends Activity {
         });
 
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onActivityResult(int rc, int res, Intent d) {
+        if (rc == 1 && fileCb != null) {
+            Uri[] r = null;
+            if (res == RESULT_OK && d != null && d.getData() != null) r = new Uri[]{d.getData()};
+            fileCb.onReceiveValue(r);
+            fileCb = null;
+        } else super.onActivityResult(rc, res, d);
     }
 
     @Override
