@@ -229,7 +229,7 @@ async function askOC(c,persona,code,ch,um,imgs,status){
   if(!c.ocModel)throw new Error("Escolha o modelo em Editar.");
   const sys=persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,p==="pollinations"?6000:12000)+"\n```":"");
   const rawh=ch.slice(-10).filter(m=>!/^⚠/.test(m.text)&&!/^(☁|📦|✅)/.test(m.text));
-  const hist0=rawh.map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,6000)}));
+  const hist0=rawh.map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,i===arr.length-1?(p==="gemini"?250000:p==="horde"?6000:60000):6000)}));
   const hist=[];
   hist0.forEach(h=>{if(hist.length&&hist[hist.length-1].role===h.role)hist[hist.length-1].text+="\n\n"+h.text;else hist.push({...h})});
   while(hist.length&&hist[0].role!=="user")hist.shift();
@@ -696,10 +696,33 @@ async function describe(b64){
   }
   throw new Error("Tempo esgotado na IA de visão.");
 }
-async function readSite(url){
+function lim(){const c=cur();const p=c&&c.provider;return p==="gemini"?200000:(p&&p!=="horde")?40000:3000}
+async function readGithub(o,r,status){
+  const L=lim();
+  const rep=await jfetch("https://api.github.com/repos/"+o+"/"+r);
+  const br=rep.default_branch||"main";
+  const tr=await jfetch("https://api.github.com/repos/"+o+"/"+r+"/git/trees/"+br+"?recursive=1");
+  const ok=/\.(html?|css|js|ts|jsx|tsx|java|kt|xml|gradle|properties|yml|yaml|json|md|txt|py|sh)$/i;
+  let files=(tr.tree||[]).filter(f=>f.type==="blob"&&ok.test(f.path)&&f.size<300000&&!/package-lock|node_modules|\.min\./.test(f.path));
+  files.sort((a,b)=>(/index\.html$/.test(b.path)?1:0)-(/index\.html$/.test(a.path)?1:0)||a.size-b.size);
+  let out="Repositório "+o+"/"+r+" — arquivos: "+files.map(f=>f.path).join(", ")+"\n",n=0;
+  for(const f of files){
+    if(out.length>=L)break;
+    status("📂 Lendo "+f.path+"...");
+    try{
+      const t=await (await fetch("https://raw.githubusercontent.com/"+o+"/"+r+"/"+br+"/"+f.path)).text();
+      const room=L-out.length;
+      out+="\n===== "+f.path+" =====\n"+t.slice(0,room)+(t.length>room?"\n[...cortado]":"")+"\n";n++;
+    }catch(_e){}
+  }
+  return out+"\n("+n+" arquivos lidos)";
+}
+async function readSite(url,status){
+  const m=url.match(/^https?:\/\/(?:www\.)?github\.com\/([^\/\s]+)\/([^\/\s#?]+)/i);
+  if(m)return {raw:await readGithub(m[1],m[2].replace(/\.git$/,""),status)};
   const r=await fetch("https://r.jina.ai/"+url);
   if(!r.ok)throw new Error("HTTP "+r.status);
-  return(await r.text()).slice(0,3000);
+  return (await r.text()).slice(0,lim());
 }
 async function prepare(t,pend,status,direct){
   let extra="",task="Código",label="Código";
@@ -724,8 +747,8 @@ async function prepare(t,pend,status,direct){
   }
   const u=(t.match(/https?:\/\/[^\s)]+/)||[])[0];
   if(u){
-    task="Site";label=pend?label:"Site: leitura + código";status("🌐 Lendo o site...");
-    try{extra+=(extra?"\n":"")+"[Conteúdo do site "+u+": "+(await readSite(u)).replace(/\s+/g," ")+"]"}
+    task="Site";label=pend?label:(/github\.com/i.test(u)?"GitHub: leitura do código":"Site: leitura + código");status("🌐 Lendo o link...");
+    try{const rs=await readSite(u,status);extra+=(extra?"\n":"")+(rs&&rs.raw?"[Código lido do GitHub "+u+":\n"+rs.raw+"\n]":"[Conteúdo do site "+u+": "+rs.replace(/\s+/g," ")+"]")}
     catch(e){extra+=(extra?"\n":"")+"[Não consegui ler o site "+u+": "+e.message+"]"}
   }
   return{extra,task,label};
