@@ -89,7 +89,10 @@ dialog textarea{height:90px;resize:vertical}
       <button class="tb" id="bClr">🗑 Limpar</button>
       <button class="tb" id="bCfg2">⚙ Config</button>
     </div>
+    <div id="pend" style="display:none;background:#111b21;padding:6px 12px;align-items:center;gap:8px;font-size:13px"><span style="flex:1"></span><button class="tb" id="pendX" style="padding:4px 10px">✕</button></div>
+    <input type="file" id="file" accept="image/*,video/*" style="display:none">
     <div id="bar">
+      <button class="tb" id="att" style="padding:10px 12px;font-size:18px">📎</button>
       <textarea id="inp" rows="1" placeholder="Mensagem"></textarea>
       <button id="send">Enviar</button>
     </div>
@@ -127,8 +130,8 @@ const HORDE="https://aihorde.net/api/v2";
 const $=id=>document.getElementById(id);
 const CODE_RULES=`Você programa apps. Quando o usuário pedir um app, aplicativo, APK, site ou jogo, entregue UM único arquivo HTML completo (CSS e JavaScript embutidos, sem bibliotecas externas, layout responsivo para celular, com <meta name="viewport" content="width=device-width, initial-scale=1">) dentro de um bloco \`\`\`html ... \`\`\`. O HTML será empacotado em um APK Android via WebView, então use localStorage se precisar salvar dados. Se já existir código anterior na conversa, altere-o e devolva o arquivo completo. Explique em no máximo 2 frases, em português.`;
 const DEF=[
- {id:"c1",emoji:"👨‍💻",name:"Dev APK",model:"",len:1200,persona:CODE_RULES},
- {id:"c2",emoji:"🎮",name:"Mestre dos Jogos",model:"",len:1200,persona:CODE_RULES+" Você é especialista em jogos simples e divertidos."},
+ {id:"c1",emoji:"👨‍💻",name:"Dev APK",model:"__auto",len:1200,persona:CODE_RULES},
+ {id:"c2",emoji:"🎮",name:"Mestre dos Jogos",model:"__auto",len:1200,persona:CODE_RULES+" Você é especialista em jogos simples e divertidos."},
  {id:"c3",emoji:"🤖",name:"Assistente",model:"",len:600,persona:"Você é um assistente simpático. Responda em português de forma curta. Se o usuário pedir um app ou código, entregue um único arquivo HTML completo em um bloco ```html."}
 ];
 let S=JSON.parse(localStorage.getItem("zc3")||"null")||{key:"1IJXU3jdNV-s4tX-5FKpTQ",appName:"Meu App",contacts:DEF,chats:{},cur:null};
@@ -146,7 +149,7 @@ function renderList(){
     const d=document.createElement("div");d.className="ct"+(c.id===S.cur?" on":"");
     d.innerHTML='<div class="av"></div><div class="i"><div class="n"></div><div class="l"></div></div>';
     d.querySelector(".av").textContent=c.emoji;d.querySelector(".n").textContent=c.name;
-    d.querySelector(".l").textContent=last?(last.role==="user"?"Você: ":"")+last.text.replace(/```[\s\S]*?(```|$)/g,"[código]").slice(0,60):(c.model?c.model.replace(/^.*\//,""):"Qualquer modelo");
+    d.querySelector(".l").textContent=last?(last.role==="user"?"Você: ":"")+last.text.replace(/```[\s\S]*?(```|$)/g,"[código]").slice(0,60):(c.model?(c.model==="__auto"?"🧭 automático":c.model.replace(/^.*\//,"")):"Qualquer modelo");
     d.onclick=()=>open(c.id);box.appendChild(d);
   });
 }
@@ -154,7 +157,7 @@ function open(id){
   
   S.cur=id;save();document.body.classList.add("inchat");
   $("empty").style.display="none";$("chat").style.display="flex";
-  const c=cur();$("hAv").textContent=c.emoji;$("hN").textContent=c.name;$("hS").textContent=c.model?c.model.replace(/^.*\//,""):"qualquer modelo";
+  const c=cur();$("hAv").textContent=c.emoji;$("hN").textContent=c.name;$("hS").textContent=c.model?(c.model==="__auto"?"🧭 automático":c.model.replace(/^.*\//,"")):"qualquer modelo";
   renderList();renderMsgs();
 }
 /* ---------- mensagens ---------- */
@@ -202,15 +205,15 @@ async function jfetch(url,opt){
   if(!r.ok)throw new Error((j&&(j.message||j.error))||("HTTP "+r.status));
   return j;
 }
-async function ask(c,status){
+async function ask(c,status,extra,mo){
   const ch=S.chats[c.id]||[];
   const code=lastHtml(c.id);
   let prompt=c.persona.slice(0,2500)+"\n\n";
-  if(code)prompt+="Código atual do app:\n```html\n"+code.slice(0,5000)+"\n```\n\n";
-  ch.slice(-6).forEach(m=>{prompt+=(m.role==="user"?"### Usuário:\n":"### "+c.name+":\n")+m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]").slice(0,1200)+"\n\n"});
+  if(code)prompt+="Código atual do app:\n```html\n"+code.slice(0,extra?3000:5000)+"\n```\n\n";
+  ch.slice(-6).forEach((m,i,arr)=>{prompt+=(m.role==="user"?"### Usuário:\n":"### "+c.name+":\n")+m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]").slice(0,1200)+(i===arr.length-1&&extra?"\n"+extra:"")+"\n\n"});
   prompt+="### "+c.name+":\n";
   const body={prompt,params:{max_context_length:4096,max_length:+c.len||1024,temperature:.4,top_p:.9,rep_pen:1.05,stop_sequence:["### Usuário:","### "+c.name+":"]},slow_workers:true};
-  if(c.model)body.models=[c.model];
+  const mm=mo||(c.model!=="__auto"?c.model:"");if(mm)body.models=[mm];
   const j=await jfetch(HORDE+"/generate/text/async",{method:"POST",headers:{"Content-Type":"application/json",apikey:S.key||"0000000000","Client-Agent":"devzap:3.0:user"},body:JSON.stringify(body)});
   const t0=Date.now();
   while(true){
@@ -223,15 +226,19 @@ async function ask(c,status){
   }
 }
 async function send(){
-  const c=cur();const t=$("inp").value.trim();if(!c||!t||busy)return;
+  const c=cur();let t=$("inp").value.trim();if(!c||(!t&&!pending)||busy)return;if(!t)t="Descreva o que você vê e diga como usar isso no app.";const pend=pending;pending=null;showPending();let pre="";
   busy=true;$("send").disabled=true;$("inp").value="";$("inp").style.height="42px";
-  const id=c.id;(S.chats[id]=S.chats[id]||[]).push({role:"user",text:t,time:Date.now()});save();
+  const id=c.id;(S.chats[id]=S.chats[id]||[]).push({role:"user",text:t+(pend?"\n"+(pend.kind==="video"?"🎬 ":"🖼 ")+pend.file.name:""),time:Date.now()});save();
   if(S.cur===id)renderMsgs();renderList();
-  const base=c.model?c.model.replace(/^.*\//,""):"qualquer modelo";
+  const base=c.model?(c.model==="__auto"?"🧭 automático":c.model.replace(/^.*\//,"")):"qualquer modelo";
   const status=x=>{if(S.cur===id)$("hS").textContent=x};
   try{
-    const out=await ask(c,status);
-    S.chats[id].push({role:"assistant",text:out||"(sem resposta)",time:Date.now()});
+    const pr=await prepare(t,pend,status);
+    const mo=c.model==="__auto"?pickModel(pr.task):null;
+    if(mo)pre="🧭 "+pr.label+" → "+mo.replace(/^.*\//,"")+"\n";
+    status("digitando...");
+    const out=await ask(c,status,pr.extra,mo);
+    S.chats[id].push({role:"assistant",text:pre+(out||"(sem resposta)"),time:Date.now()});
   }catch(e){S.chats[id].push({role:"assistant",text:"⚠ "+e.message,time:Date.now()})}
   save();busy=false;$("send").disabled=false;
   if(S.cur===id){$("hS").textContent=base;renderMsgs()}renderList();
@@ -522,12 +529,88 @@ async function cloudBuild(files,name){
     if(a){const el=document.createElement("a");el.href=a.browser_download_url;el.click()}
   }catch(e){upd("⚠ "+e.message)}
 }
+
+/* ---------- roteador de modelos e mídia ---------- */
+let pending=null;
+function showPending(){const x=$("pend");x.style.display=pending?"flex":"none";x.firstChild.textContent=pending?(pending.kind==="video"?"🎬 ":"🖼 ")+pending.file.name:""}
+$("att").onclick=()=>$("file").click();
+$("file").onchange=e=>{const f=e.target.files[0];e.target.value="";if(!f)return;pending={kind:f.type.indexOf("video")===0?"video":"image",file:f};showPending()};
+$("pendX").onclick=()=>{pending=null;showPending()};
+function pickModel(task){
+  const list=models.filter(m=>m.count>0);if(!list.length)return "";
+  let best=null,bs=-1e9;
+  list.forEach(m=>{
+    const n=m.name.toLowerCase();let sc=0;
+    const sz=(n.match(/(\d+(?:\.\d+)?)b/)||[0,8])[1]*1;
+    if(/coder|code/.test(n))sc+=task==="Código"?50:10;
+    if(/qwen|deepseek|llama|mistral|gemma|phi|glm/.test(n))sc+=12;
+    if(/rp|roleplay|cydonia|skyfall|artemis|magnum|euryale|drummer|erp|lewd|nsfw|story|fiction/.test(n))sc-=35;
+    sc+=task==="Código"?Math.min(sz,32)/2:Math.min(sz,24)/3;
+    sc-=Math.min(m.eta||0,600)/(task==="Código"?40:20);
+    sc+=Math.min(m.count,4);
+    if(sc>bs){bs=sc;best=m}
+  });
+  return best.name;
+}
+function loadImgEl(file){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error("Não consegui abrir a imagem."));i.src=URL.createObjectURL(file)})}
+function toB64(el,w,h){const k=Math.min(1,1024/Math.max(w,h));const c=document.createElement("canvas");c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));c.getContext("2d").drawImage(el,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8).split(",")[1]}
+async function videoFrames(file){
+  const v=document.createElement("video");v.muted=true;v.preload="auto";v.playsInline=true;v.src=URL.createObjectURL(file);
+  await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(new Error("Não consegui abrir o vídeo."))});
+  const d=v.duration||1,out=[];
+  for(const f of [.1,.4,.7,.95]){
+    v.currentTime=Math.min(d*f,Math.max(d-.1,0));
+    await new Promise(r=>{v.onseeked=r;setTimeout(r,3000)});
+    out.push(toB64(v,v.videoWidth,v.videoHeight));
+  }
+  return out;
+}
+async function describe(b64){
+  const j=await jfetch(HORDE+"/interrogate/async",{method:"POST",headers:{"Content-Type":"application/json",apikey:S.key||"0000000000","Client-Agent":"devzap:4.0:user"},body:JSON.stringify({source_image:b64,forms:[{name:"caption"}]})});
+  const t0=Date.now();
+  while(Date.now()-t0<180000){
+    await sleep(3000);
+    const r=await jfetch(HORDE+"/interrogate/status/"+j.id);
+    if(r.state==="done"){const f=(r.forms||[]).find(x=>x.form==="caption");return(f&&f.result&&f.result.caption)||""}
+    if(r.state==="faulted"||r.state==="cancelled")throw new Error("A IA de visão falhou.");
+  }
+  throw new Error("Tempo esgotado na IA de visão.");
+}
+async function readSite(url){
+  const r=await fetch("https://r.jina.ai/"+url);
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  return(await r.text()).slice(0,3000);
+}
+async function prepare(t,pend,status){
+  let extra="",task="Código",label="Código";
+  if(pend){
+    task="Visão";
+    if(pend.kind==="image"){
+      label="Imagem: visão + código";status("🖼 IA de visão analisando a imagem...");
+      const img=await loadImgEl(pend.file);
+      const cap=await describe(toB64(img,img.naturalWidth,img.naturalHeight));
+      extra="[Uma IA de visão descreveu a imagem enviada (em inglês): \""+cap+"\". Use essa descrição para responder.]";
+    }else{
+      label="Vídeo: visão + código";
+      const fr=await videoFrames(pend.file);const caps=[];
+      for(let i=0;i<fr.length;i++){status("🎬 Analisando o vídeo ("+(i+1)+"/"+fr.length+")...");caps.push((i+1)+") "+await describe(fr[i]))}
+      extra="[Uma IA de visão descreveu 4 momentos do vídeo, em ordem (em inglês): "+caps.join(" | ")+". Use isso para responder.]";
+    }
+  }
+  const u=(t.match(/https?:\/\/[^\s)]+/)||[])[0];
+  if(u){
+    task="Site";label=pend?label:"Site: leitura + código";status("🌐 Lendo o site...");
+    try{extra+=(extra?"\n":"")+"[Conteúdo do site "+u+": "+(await readSite(u)).replace(/\s+/g," ")+"]"}
+    catch(e){extra+=(extra?"\n":"")+"[Não consegui ler o site "+u+": "+e.message+"]"}
+  }
+  return{extra,task,label};
+}
 /* ---------- modelos ---------- */
 async function loadModels(){
   try{const l=await jfetch(HORDE+"/status/models?type=text");models=l.filter(x=>x.count>0).sort((a,b)=>b.count-a.count)}catch{}
 }
 function fillModels(sel){
-  const s=$("cM");s.innerHTML="";s.add(new Option("Qualquer modelo disponível",""));
+  const s=$("cM");s.innerHTML="";s.add(new Option("🧭 Automático (escolhe pela tarefa)","__auto"));s.add(new Option("Qualquer modelo disponível",""));
   models.forEach(x=>s.add(new Option(x.name.replace(/^koboldcpp\//,"")+" ("+x.count+" online)",x.name)));
   if(sel&&![...s.options].some(o=>o.value===sel))s.add(new Option(sel,sel));
   s.value=sel||"";
