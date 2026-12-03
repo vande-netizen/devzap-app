@@ -1,4 +1,5 @@
 plugins { id 'com.android.application' }
+def runNum = Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
 android {
     namespace 'com.devzap.app'
     compileSdk 34
@@ -6,20 +7,22 @@ android {
         applicationId 'com.devzap.app'
         minSdk 21
         targetSdk 34
-        versionCode (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
-        versionName '1.0'
+        versionCode = runNum
+        versionName = '1.0'
     }
     signingConfigs {
         devzap {
-            storeFile file('../devzap.p12')
-            storeType 'pkcs12'
-            storePassword 'devzap123'
-            keyAlias 'devzap'
-            keyPassword 'devzap123'
+            storeFile = file("${rootDir}/devzap.p12")
+            storeType = 'pkcs12'
+            storePassword = 'devzap123'
+            keyAlias = 'devzap'
+            keyPassword = 'devzap123'
         }
     }
     buildTypes {
-        debug { signingConfig signingConfigs.devzap }
+        debug {
+            signingConfig = signingConfigs.devzap
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
