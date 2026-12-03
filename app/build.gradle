@@ -6,8 +6,20 @@ android {
         applicationId 'com.devzap.app'
         minSdk 21
         targetSdk 34
-        versionCode 1
+        versionCode (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
         versionName '1.0'
+    }
+    signingConfigs {
+        devzap {
+            storeFile file('../devzap.p12')
+            storeType 'pkcs12'
+            storePassword 'devzap123'
+            keyAlias 'devzap'
+            keyPassword 'devzap123'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.devzap }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
