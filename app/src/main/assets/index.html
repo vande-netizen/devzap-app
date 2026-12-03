@@ -116,6 +116,7 @@ dialog textarea{height:90px;resize:vertical}
     <input id="cOM" list="ocList" placeholder="modelo"><datalist id="ocList"></datalist>
     <button class="tb" id="ocLoad" style="margin-top:6px">⟳ Listar modelos</button>
   </div>
+  <label>Projeto GitHub (usuario/repositorio), opcional: a IA edita este app e gera o APK</label><input id="cPrj" placeholder="vande-netizen/devzap-app">
   <label>Personalidade / instruções</label><textarea id="cP"></textarea>
   <label>Tamanho máx. da resposta (tokens)</label><input id="cL" type="number">
   <div class="row"><button id="cDel">Excluir</button><button id="cX">Cancelar</button><button class="g" id="cOk">Salvar</button></div>
@@ -131,6 +132,7 @@ dialog textarea{height:90px;resize:vertical}
   <label>Chave da API do AI Horde</label><input id="sK">
   <label>Token do GitHub (para compilar o APK na nuvem)</label><input id="sT" type="password" placeholder="ghp_... ou github_pat_...">
   <p style="font-size:12px;color:#8696a0;margin-top:4px">Crie em github.com/settings/tokens/new (clássico) marcando <b>repo</b> e <b>workflow</b>. O token fica só neste aparelho.</p>
+  <label>Repositórios dos apps novos</label><select id="sRp"><option value="pub">Públicos</option><option value="priv">Privados</option></select>
   <label>Nome do app no APK (padrão)</label><input id="sA" placeholder="Meu App">
   <p style="margin-top:12px"><button class="tb" id="sSelf">Compilar o próprio DevZap em APK</button></p>
   <div class="row"><button id="sX">Cancelar</button><button class="g" id="sOk">Salvar</button></div>
@@ -153,6 +155,7 @@ const DEF=[
 ];
 let S=JSON.parse(localStorage.getItem("zc3")||"null")||{key:"1IJXU3jdNV-s4tX-5FKpTQ",appName:"Meu App",contacts:DEF,chats:{},cur:null};
 const save=()=>localStorage.setItem("zc3",JSON.stringify(S));
+if(!S.contacts.some(c=>c.project)&&!S.migr16){S.contacts.unshift({id:"cproj",emoji:"🛠",name:"Editar DevZap",model:"",provider:"gemini",ocModel:"gemini-3.5-flash-lite",len:1200,persona:"",project:"vande-netizen/devzap-app"});S.migr16=1;save()}
 let models=[],busy=false,editId=null;
 const cur=()=>S.contacts.find(c=>c.id===S.cur);
 const hhmm=t=>new Date(t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
@@ -186,8 +189,21 @@ function parts(text){
 function bubble(m){
   const b=document.createElement("div");b.className="b "+(m.role==="user"?"u":"a");
   parts(m.text).forEach(p=>{
-    if(p.t==="text"){if(!p.v.trim())return;const d=document.createElement("div");d.className="t";d.textContent=p.v.trim();b.appendChild(d)}
+    if(p.t==="text"){if(!p.v.trim())return;const d=document.createElement("div");d.className="t";linkify(d,p.v.trim());b.appendChild(d)}
     else{
+      const edits=/<<<<<<<[^\n]*\n[\s\S]*?\n=======\n[\s\S]*?\n>>>>>>>/.test(p.v)?parseEdits(p.v):null;
+      if(edits&&edits.length){
+        const ed=document.createElement("div");ed.className="code";
+        ed.innerHTML='<div class="ch"><span>✏</span><b></b><span></span></div><pre></pre>';
+        ed.querySelector("b").textContent="Alterações no app ("+edits.length+")";
+        ed.querySelector("pre").textContent=p.v;
+        const ac=document.createElement("div");ac.className="acts";
+        const mk=(l,f,g)=>{const x=document.createElement("button");x.textContent=l;if(g)x.className="g";x.onclick=f;ac.appendChild(x)};
+        const c0=cur();
+        if(c0&&c0.project){mk("✅ Aplicar e gerar APK",()=>applyProject("edits",edits,true),1);mk("💾 Só salvar",()=>applyProject("edits",edits,false))}
+        mk("📋 Copiar",e=>{navigator.clipboard.writeText(p.v);e.target.textContent="✓ Copiado";setTimeout(()=>e.target.textContent="📋 Copiar",1200)});
+        ed.appendChild(ac);b.appendChild(ed);return;
+      }
       const isH=/html|htm/i.test(p.lang)||/<html|<!doctype/i.test(p.v);
       const w=document.createElement("div");w.className="code";
       w.innerHTML='<div class="ch"><span>📄</span><b></b><span></span></div><pre></pre>';
@@ -196,7 +212,7 @@ function bubble(m){
       w.querySelector("pre").textContent=p.v;
       const a=document.createElement("div");a.className="acts";
       const btn=(l,f,g)=>{const x=document.createElement("button");x.textContent=l;if(g)x.className="g";x.onclick=f;a.appendChild(x)};
-      if(isH){btn("▶ Testar",()=>preview(p.v));btn("☁ Gerar APK (nuvem)",()=>makeApk(p.v,true),1);btn("📦 Projeto ZIP",()=>makeApk(p.v,false))}
+      if(isH){if(cur()&&cur().project)btn("💾 Salvar no projeto + APK",()=>applyProject("full",p.v,true),1);btn("▶ Testar",()=>preview(p.v));btn("☁ Gerar APK (nuvem)",()=>makeApk(p.v,true),1);btn("📦 Projeto ZIP",()=>makeApk(p.v,false))}
       btn("📋 Copiar",e=>{navigator.clipboard.writeText(p.v);e.target.textContent="✓ Copiado";setTimeout(()=>e.target.textContent="📋 Copiar",1200)});
       if(isH)btn("⬇ HTML",()=>dl(new Blob([p.v],{type:"text/html"}),"app.html"));
       w.appendChild(a);b.appendChild(w);
@@ -212,6 +228,7 @@ function renderMsgs(){
   ch.forEach(m=>box.appendChild(bubble(m)));box.scrollTop=1e9;
 }
 function lastHtml(id){
+  if(PROJ[id])return PROJ[id];
   const ch=S.chats[id]||[];
   for(let i=ch.length-1;i>=0;i--){const p=parts(ch[i].text).find(x=>x.t==="code"&&(/<html|<!doctype/i.test(x.v)));if(p)return p.v}
   return "";
@@ -227,9 +244,9 @@ async function askOC(c,persona,code,ch,um,imgs,status){
   const key=KEYOF(p);
   if(!key)throw new Error("Cole a chave deste provedor em Config.");
   if(!c.ocModel)throw new Error("Escolha o modelo em Editar.");
-  const sys=persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,p==="pollinations"?6000:12000)+"\n```":"");
+  const sys=persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,p==="gemini"?400000:p==="pollinations"?6000:50000)+"\n```":"");
   const rawh=ch.slice(-10).filter(m=>!/^⚠/.test(m.text)&&!/^(☁|📦|✅)/.test(m.text));
-  const hist0=rawh.map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,i===arr.length-1?(p==="gemini"?250000:p==="horde"?6000:60000):6000)}));
+  const hist0=rawh.map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,i===arr.length-1?(p==="gemini"?400000:p==="horde"?6000:60000):6000)}));
   const hist=[];
   hist0.forEach(h=>{if(hist.length&&hist[hist.length-1].role===h.role)hist[hist.length-1].text+="\n\n"+h.text;else hist.push({...h})});
   while(hist.length&&hist[0].role!=="user")hist.shift();
@@ -238,14 +255,14 @@ async function askOC(c,persona,code,ch,um,imgs,status){
     status("📡 Enviando para o Gemini...");
     const contents=hist.map((h,i)=>{const parts=[{text:h.text}];if(i===hist.length-1&&imgs)imgs.forEach(b=>parts.push({inline_data:{mime_type:"image/jpeg",data:b}}));return{role:h.role==="user"?"user":"model",parts}});
     const call=async m=>{
-      const ac=new AbortController();let idle=setTimeout(()=>ac.abort(),25000);
+      const ac=new AbortController();let idle=setTimeout(()=>ac.abort(),40000);
       try{
-        const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":streamGenerateContent?alt=sse&key="+encodeURIComponent(key),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:8192}})});
+        const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":streamGenerateContent?alt=sse&key="+encodeURIComponent(key),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:c.project?32768:8192}})});
         if(!r.ok){const t=await r.text();let e=null;try{e=JSON.parse(t)}catch(_e){}let mm=e&&e.error&&e.error.message||t.slice(0,200);throw new Error(r.status+" "+mm)}
         const rd=r.body.getReader(),dec=new TextDecoder();let buf="",txt="",fin="",block="";
         while(true){
           const rr=await rd.read();if(rr.done)break;
-          clearTimeout(idle);idle=setTimeout(()=>ac.abort(),25000);
+          clearTimeout(idle);idle=setTimeout(()=>ac.abort(),40000);
           buf+=dec.decode(rr.value,{stream:true});
           let i;while((i=buf.indexOf("\n"))>=0){
             const ln=buf.slice(0,i).trim();buf=buf.slice(i+1);
@@ -260,7 +277,7 @@ async function askOC(c,persona,code,ch,um,imgs,status){
         }
         if(!txt.trim())throw new Error("Gemini não respondeu"+(block?": bloqueado ("+block+")":fin?": "+fin:" (resposta vazia)"));
         return {candidates:[{content:{parts:[{text:txt}]}}]};
-      }catch(e){if(e.name==="AbortError")throw new Error("503 timeout: o Gemini demorou mais de 25s sem responder");throw e}
+      }catch(e){if(e.name==="AbortError")throw new Error("503 timeout: o Gemini demorou mais de 40s sem responder");throw e}
       finally{clearTimeout(idle)}
     };
 
@@ -314,7 +331,7 @@ async function askOC(c,persona,code,ch,um,imgs,status){
 async function ask(c,status,extra,mo){
   const ch=S.chats[c.id]||[];
   const code=lastHtml(c.id);
-  const persona=/Você programa apps/.test(c.persona)?PERSONA2:c.persona;
+  const persona=c.project?PERSONA_PROJ:(/Você programa apps/.test(c.persona)?PERSONA2:c.persona);
   const lastUser=(ch[ch.length-1]||{}).text||"";
   const um=extra?extra+"\n\nPedido do usuário: "+lastUser:lastUser;const imgs=window.__imgs||null;
   if(c.provider&&c.provider!=="horde")return askOC(c,persona,code,ch,um,imgs,status);
@@ -353,6 +370,7 @@ async function send(){
   const base=(c.provider&&c.provider!=="horde")?(c.provider+" • "+c.ocModel):(c.model==="__auto"?"🧭 Horde automático":c.model?"Horde • "+c.model.replace(/^.*\//,""):"Horde • qualquer modelo");
   const status=x=>{if(S.cur===id)$("hS").textContent=x};
   try{
+    if(c.project){if(!S.ghToken)throw new Error("Cole o token do GitHub em Config para ler o projeto.");status("📂 Lendo o projeto "+c.project+"...");PROJ[id]=(await loadProject(c)).text}
     const direct=c.provider==="gemini";window.__imgs=null;const pr=await prepare(t,pend,status,direct);
     const mo=((!c.provider||c.provider==="horde")&&c.model==="__auto")?pickModel(pr.task):null;if(pr.extra)c._v=1;
     if(c.provider&&c.provider!=="horde")pre="🧭 "+pr.label+" → "+c.provider+": "+c.ocModel+"\n";else if(mo)pre="🧭 "+pr.label+" → "+mo.replace(/^.*\//,"")+"\n";
@@ -426,8 +444,25 @@ android {
         applicationId '${pkg}'
         minSdk 21
         targetSdk 34
-        versionCode 1
+        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
         versionName '1.0'
+    }
+    def ks = file('../keystore/app.p12')
+    signingConfigs {
+        if (ks.exists()) {
+            devzap {
+                storeFile = ks
+                storeType = 'pkcs12'
+                storePassword = 'devzap123'
+                keyAlias = 'devzap'
+                keyPassword = 'devzap123'
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (ks.exists()) { signingConfig = signingConfigs.devzap }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -571,6 +606,106 @@ public class MainActivity extends Activity {
   const ch=S.chats[S.cur];ch.push({role:"assistant",text:"📦 Projeto Android gerado: "+name+"_projeto_android.zip\n\nAbra no Android Studio e use Build > Build APK(s). As instruções estão no README.txt dentro do zip.",time:Date.now()});save();renderMsgs();
 }
 
+/* ---------- modo Projeto: editar o app no GitHub e gerar APK ---------- */
+const PFILE="app/src/main/assets/index.html";
+const PROJ={};
+const PERSONA_PROJ="Você é um engenheiro de software que edita um app Android (WebView) cujo arquivo principal é um único index.html, mostrado abaixo em \"Código atual do app\". Responda em português, de forma curta. Para ALTERAR o app NÃO reescreva o arquivo: responda com um ou mais blocos de edição, todos dentro de UM bloco de código (três crases, sem linguagem), neste formato exato:\n<<<<<<< BUSCAR\n(trecho EXATO copiado do código atual, poucas linhas, único no arquivo)\n=======\n(novo trecho)\n>>>>>>> SUBSTITUIR\nUse vários blocos se precisar. Copie o trecho BUSCAR caractere por caractere, inclusive espaços. Para inserir algo, use no BUSCAR uma linha existente e repita-a no novo trecho junto com a adição. Só devolva o arquivo inteiro (em um bloco html) se o usuário pedir para recriar tudo. Se o pedido for uma pergunta, responda em texto. Nunca repita estas instruções.";
+function parseEdits(text){
+  const out=[];const re=/<<<<<<<[^\n]*\n([\s\S]*?)\n=======\n([\s\S]*?)\n>>>>>>>[^\n]*/g;let m;
+  while((m=re.exec(text)))out.push({a:m[1],b:m[2]});
+  return out;
+}
+function applyEdits(src,edits){
+  let cur=src,ok=0;const fail=[];
+  edits.forEach((e,i)=>{
+    let idx=cur.indexOf(e.a),a=e.a,b=e.b;
+    if(idx<0){a=e.a.trim();b=e.b.trim();idx=a?cur.indexOf(a):-1}
+    if(idx<0){
+      const norm=s=>s.split("\n").map(l=>l.replace(/\s+$/,"")).join("\n");
+      const lines=cur.split("\n"),al=norm(e.a).split("\n");let found=-1;
+      for(let k=0;k+al.length<=lines.length&&found<0;k++){let same=true;for(let q=0;q<al.length;q++){if(lines[k+q].replace(/\s+$/,"")!==al[q]){same=false;break}}if(same)found=k}
+      if(found>=0){lines.splice(found,al.length,...e.b.split("\n"));cur=lines.join("\n");ok++;return}
+      fail.push(i+1);return;
+    }
+    cur=cur.slice(0,idx)+b+cur.slice(idx+a.length);ok++;
+  });
+  return{text:cur,ok,fail};
+}
+function jsError(html){
+  const re=/<script>([\s\S]*?)<\/script>/gi;let m;
+  while((m=re.exec(html))){try{new Function(m[1])}catch(e){return e.message}}
+  return "";
+}
+async function loadProject(c){
+  const pr=c.project.split("/");
+  const r=await gh("/repos/"+pr[0]+"/"+pr[1]+"/contents/"+PFILE);
+  const bin=atob(String(r.j.content).replace(/\n/g,""));
+  const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return{text:new TextDecoder().decode(bytes),sha:r.j.sha};
+}
+async function buildAndWait(me,slug,upd,pre){
+  upd(pre+"\n🔨 Iniciando a compilação...");
+  const t0=Date.now()-8000;let rd=null;
+  for(let k=0;k<5;k++){
+    rd=await gh("/repos/"+me+"/"+slug+"/actions/workflows/build.yml/dispatches",{method:"POST",body:JSON.stringify({ref:"main"}),allow:[404,422]});
+    if(rd.status===204||rd.status===200)break;await sleep(4000);
+  }
+  if(rd.status>=400)throw new Error("Não consegui iniciar a compilação: "+(rd.j&&rd.j.message));
+  let run=null;
+  while(Date.now()-t0<20*60000){
+    await sleep(7000);
+    const rs=(await gh("/repos/"+me+"/"+slug+"/actions/runs?event=workflow_dispatch&per_page=5")).j.workflow_runs||[];
+    run=rs.find(x=>new Date(x.created_at).getTime()>=t0)||null;
+    if(run){upd(pre+"\n🔨 Compilando... ("+(run.status==="queued"?"na fila":"em andamento")+", "+Math.round((Date.now()-t0)/1000)+"s)");if(run.status==="completed")break}
+    else upd(pre+"\n🔨 Aguardando o GitHub iniciar...");
+  }
+  if(!run||run.status!=="completed")throw new Error("Tempo esgotado. Veja: https://github.com/"+me+"/"+slug+"/actions");
+  if(run.conclusion!=="success")throw new Error("A compilação falhou. Detalhes: "+run.html_url+"\nCole o erro aqui no chat para a IA corrigir.");
+  for(let k=0;k<6;k++){
+    try{
+      const rel=await gh("/repos/"+me+"/"+slug+"/releases/tags/v"+run.run_number);
+      const a=(rel.j.assets||[])[0];
+      return a?a.browser_download_url:rel.j.html_url;
+    }catch(e){await sleep(3000)}
+  }
+  throw new Error("Compilou, mas não achei o APK. Veja: https://github.com/"+me+"/"+slug+"/releases");
+}
+let applying=false;
+async function applyProject(kind,payload,build){
+  const id=S.cur,c=cur();if(!c||applying)return;
+  if(!S.ghToken){alert("Cole o token do GitHub em Config primeiro.");return}
+  applying=true;
+  const msg={role:"assistant",text:"💾 Aplicando no projeto...",time:Date.now()};S.chats[id].push(msg);
+  const upd=t=>{msg.text=t;save();if(S.cur===id)renderMsgs()};
+  try{
+    const pr=c.project.split("/");
+    const cu=await loadProject(c);
+    let html,note;
+    if(kind==="edits"){
+      const res=applyEdits(cu.text,payload);
+      if(!res.ok)throw new Error("Nenhum trecho foi encontrado no código atual. Peça à IA de novo, pedindo para copiar o trecho exato.");
+      html=res.text;note=res.ok+" de "+payload.length+" alterações aplicadas"+(res.fail.length?" (não casaram: "+res.fail.join(", ")+")":"");
+    }else{
+      if(!/<\/html>/i.test(payload)&&!confirm("O código parece cortado (sem </html>). Salvar mesmo assim?"))throw new Error("Cancelado.");
+      html=payload;note="arquivo completo";
+    }
+    const je=jsError(html);
+    if(je)throw new Error("O código novo tem erro de JavaScript ("+je+"). Não salvei, para não quebrar o app. Peça à IA para corrigir.");
+    upd("💾 Salvando no GitHub ("+note+")...");
+    await gh("/repos/"+pr[0]+"/"+pr[1]+"/contents/"+PFILE,{method:"PUT",body:JSON.stringify({message:"DevZap: alteração pelo app",content:b64(html),sha:cu.sha})});
+    if(!build){upd("✅ Salvo no projeto: "+note);applying=false;return}
+    const link=await buildAndWait(pr[0],pr[1],upd,"💾 "+note);
+    upd("✅ APK pronto! ("+note+")\n"+link+"\n\nToque no link, baixe e instale por cima do app.");
+  }catch(e){upd("⚠ "+e.message)}
+  applying=false;
+}
+function linkify(el,t){
+  t.split(/(https?:\/\/[^\s)]+)/).forEach(seg=>{
+    if(/^https?:\/\//.test(seg)){const a=document.createElement("a");a.href=seg;a.textContent=seg;a.style.color="#53bdeb";a.target="_blank";el.appendChild(a)}
+    else el.appendChild(document.createTextNode(seg));
+  });
+}
+
 /* ---------- build na nuvem (GitHub Actions) ---------- */
 const WORKFLOW=`name: Build APK
 on: workflow_dispatch
@@ -588,6 +723,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+      - name: Chave de assinatura fixa
+        run: |
+          if [ ! -f keystore/app.p12 ]; then
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/app.p12 -storetype pkcs12 -storepass devzap123 -keypass devzap123 -alias devzap -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DevZap"
+            git config user.name devzap
+            git config user.email devzap@users.noreply.github.com
+            git add keystore/app.p12
+            git commit -m "chave de assinatura"
+            git push
+          fi
       - run: gradle assembleDebug --no-daemon
       - uses: softprops/action-gh-release@v2
         with:
@@ -613,7 +759,7 @@ async function cloudBuild(files,name){
     const ex=await gh(`/repos/${me}/${slug}`,{allow:[404]});
     if(ex.status===404){
       upd("☁ 2/5 Criando repositório "+slug+"...");
-      await gh("/user/repos",{method:"POST",body:JSON.stringify({name:slug,private:false,auto_init:true,description:"App gerado pelo DevZap"})});
+      await gh("/user/repos",{method:"POST",body:JSON.stringify({name:slug,private:S.repoPriv===true,auto_init:true,description:"App gerado pelo DevZap"})});
       await sleep(3000);
     }
     files[".github/workflows/build.yml"]=WORKFLOW;
@@ -767,7 +913,7 @@ function fillModels(sel){
 function editContact(id){
   editId=id;const c=id?S.contacts.find(x=>x.id===id):{emoji:"🤖",name:"",model:"",len:1200,persona:CODE_RULES};
   $("dCt").textContent=id?"Editar contato":"Novo contato IA";
-  $("cE").value=c.emoji;$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
+  $("cE").value=c.emoji;$("cPrj").value=c.project||"";$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
   fillModels(c.model);$("cProv").value=c.provider||"horde";$("cOM").value=c.ocModel||"";$("ocBox").style.display=$("cProv").value==="opencode"?"":"none";$("dC").showModal();
 }
 $("bAdd").onclick=()=>editContact(null);
@@ -796,7 +942,7 @@ $("ocLoad").onclick=async e=>{
 
 $("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
 $("cOk").onclick=()=>{
-  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,ocModel:$("cOM").value.trim()};
+  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,ocModel:$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
   if(editId)Object.assign(S.contacts.find(x=>x.id===editId),o);
   else{const id="c"+Date.now();S.contacts.push({id,...o});editId=id}
   save();$("dC").close();renderList();open(editId);
@@ -807,7 +953,7 @@ $("cDel").onclick=()=>{
   $("chat").style.display="none";$("empty").style.display="";document.body.classList.remove("inchat");renderList();
 };
 $("bClr").onclick=()=>{if(confirm("Limpar conversa?")){S.chats[S.cur]=[];save();renderMsgs();renderList()}};
-$("bCfg").onclick=()=>{$("sK").value=S.key;$("sA").value=S.appName||"";$("sO").value=S.ocKey||"";$("sGe").value=S.geKey||"";$("sOr").value=S.orKey||"";$("sGq").value=S.gqKey||"";$("sP").value=S.ocPlan||"payg";$("sT").value=S.ghToken||"";$("dS").showModal()};
+$("bCfg").onclick=()=>{$("sK").value=S.key;$("sA").value=S.appName||"";$("sRp").value=S.repoPriv?"priv":"pub";$("sO").value=S.ocKey||"";$("sGe").value=S.geKey||"";$("sOr").value=S.orKey||"";$("sGq").value=S.gqKey||"";$("sP").value=S.ocPlan||"payg";$("sT").value=S.ghToken||"";$("dS").showModal()};
 $("sX").onclick=()=>$("dS").close();
 function pristine(){
   const c=document.documentElement.cloneNode(true);
@@ -823,7 +969,7 @@ $("sSelf").onclick=()=>{
   if(!S.cur){alert("Abra uma conversa primeiro (toque em uma IA) e depois volte em Config.");return}
   $("dS").close();makeApk(pristine(),true);
 };
-$("sOk").onclick=()=>{S.geKey=$("sGe").value.trim();S.orKey=$("sOr").value.trim();S.gqKey=$("sGq").value.trim();S.ocKey=$("sO").value.trim();S.ocPlan=$("sP").value;S.key=$("sK").value.trim()||"0000000000";S.appName=$("sA").value.trim()||"Meu App";S.ghToken=$("sT").value.trim();save();$("dS").close()};
+$("sOk").onclick=()=>{S.geKey=$("sGe").value.trim();S.orKey=$("sOr").value.trim();S.gqKey=$("sGq").value.trim();S.ocKey=$("sO").value.trim();S.ocPlan=$("sP").value;S.key=$("sK").value.trim()||"0000000000";S.appName=$("sA").value.trim()||"Meu App";S.repoPriv=$("sRp").value==="priv";S.ghToken=$("sT").value.trim();save();$("dS").close()};
 $("back").onclick=()=>goList();$("bCfg2").onclick=()=>$("bCfg").click();
 function goList(){S.cur=null;document.body.classList.remove("inchat");$("chat").style.display="none";$("empty").style.display="";renderList()}
 window.__back=function(){
