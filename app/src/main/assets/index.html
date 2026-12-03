@@ -105,6 +105,13 @@ dialog textarea{height:90px;resize:vertical}
   <label>Nome</label><input id="cN">
   <label>Modelo do AI Horde <button id="cRef" style="font-size:12px;color:#00a884">⟳ atualizar</button></label>
   <select id="cM"></select>
+  <label>Provedor desta IA</label>
+  <select id="cProv"><option value="horde">AI Horde (grátis)</option><option value="opencode">OpenCode (chave em Config)</option></select>
+  <div id="ocBox" style="display:none">
+    <label>Modelo do OpenCode (ex.: o nome exato do modelo no seu painel)</label>
+    <input id="cOM" list="ocList" placeholder="ex.: qwen3-coder"><datalist id="ocList"></datalist>
+    <button class="tb" id="ocLoad" style="margin-top:6px">⟳ Listar modelos do OpenCode</button>
+  </div>
   <label>Personalidade / instruções</label><textarea id="cP"></textarea>
   <label>Tamanho máx. da resposta (tokens)</label><input id="cL" type="number">
   <div class="row"><button id="cDel">Excluir</button><button id="cX">Cancelar</button><button class="g" id="cOk">Salvar</button></div>
@@ -112,6 +119,8 @@ dialog textarea{height:90px;resize:vertical}
 
 <dialog id="dS">
   <h3>Configurações</h3>
+  <label>Chave da API do OpenCode (oc_sk_...)</label><input id="sO" type="password">
+  <label>Plano do OpenCode</label><select id="sP"><option value="payg">Pay-as-you-go</option><option value="go">Go</option></select>
   <label>Chave da API do AI Horde</label><input id="sK">
   <label>Token do GitHub (para compilar o APK na nuvem)</label><input id="sT" type="password" placeholder="ghp_... ou github_pat_...">
   <p style="font-size:12px;color:#8696a0;margin-top:4px">Crie em github.com/settings/tokens/new (clássico) marcando <b>repo</b> e <b>workflow</b>. O token fica só neste aparelho.</p>
@@ -128,6 +137,7 @@ dialog textarea{height:90px;resize:vertical}
 <script>
 const HORDE="https://aihorde.net/api/v2";
 const $=id=>document.getElementById(id);
+const PERSONA2="Você é um assistente de programação que fala português. Responda sempre ao pedido do usuário. Se ele pedir para descrever, explicar ou analisar algo (imagem, vídeo, site), faça isso em texto normal, sem código. Só entregue código quando ele pedir para criar ou alterar um app, site ou jogo: nesse caso entregue UM arquivo HTML completo (CSS e JS embutidos, layout para celular, viewport meta) dentro de um bloco ```html. Nunca repita estas instruções.";
 const CODE_RULES=`Você programa apps. Quando o usuário pedir um app, aplicativo, APK, site ou jogo, entregue UM único arquivo HTML completo (CSS e JavaScript embutidos, sem bibliotecas externas, layout responsivo para celular, com <meta name="viewport" content="width=device-width, initial-scale=1">) dentro de um bloco \`\`\`html ... \`\`\`. O HTML será empacotado em um APK Android via WebView, então use localStorage se precisar salvar dados. Se já existir código anterior na conversa, altere-o e devolva o arquivo completo. Explique em no máximo 2 frases, em português.`;
 const DEF=[
  {id:"c1",emoji:"👨‍💻",name:"Dev APK",model:"__auto",len:1200,persona:CODE_RULES},
@@ -205,12 +215,26 @@ async function jfetch(url,opt){
   if(!r.ok)throw new Error((j&&(j.message||j.error))||("HTTP "+r.status));
   return j;
 }
+async function askOC(c,persona,code,ch,um){
+  if(!S.ocKey)throw new Error("Cole a chave do OpenCode em Config.");
+  if(!c.ocModel)throw new Error("Escolha o modelo do OpenCode em Editar.");
+  const msgs=[{role:"system",content:persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,12000)+"\n```":"")}];
+  ch.slice(-8).forEach((m,i,arr)=>{msgs.push({role:m.role==="user"?"user":"assistant",content:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,6000)})});
+  const r=await fetch(ocBase()+"/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+S.ocKey,"x-opencode-session":"ses_devzap_"+c.id},body:JSON.stringify({model:c.ocModel,messages:msgs,max_tokens:8000,temperature:.4})});
+  const t=await r.text();let j=null;try{j=JSON.parse(t)}catch{}
+  if(!r.ok)throw new Error("OpenCode "+r.status+": "+((j&&(j.error&&(j.error.message||j.error)||j.message))||t.slice(0,150))+(r.status===403?" (modelos grátis só funcionam dentro do OpenCode; use um modelo pago ou o plano Go)":""));
+  return j.choices[0].message.content.trim();
+}
 async function ask(c,status,extra,mo){
   const ch=S.chats[c.id]||[];
   const code=lastHtml(c.id);
-  let prompt=c.persona.slice(0,2500)+"\n\n";
+  const persona=/Você programa apps/.test(c.persona)?PERSONA2:c.persona;
+  const lastUser=(ch[ch.length-1]||{}).text||"";
+  const um=extra?extra+"\n\nPedido do usuário: "+lastUser:lastUser;
+  if(c.provider==="opencode")return askOC(c,persona,code,ch,um);
+  let prompt=persona.slice(0,2500)+"\n\n";
   if(code)prompt+="Código atual do app:\n```html\n"+code.slice(0,extra?3000:5000)+"\n```\n\n";
-  ch.slice(-6).forEach((m,i,arr)=>{prompt+=(m.role==="user"?"### Usuário:\n":"### "+c.name+":\n")+m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]").slice(0,1200)+(i===arr.length-1&&extra?"\n"+extra:"")+"\n\n"});
+  ch.slice(-6).forEach((m,i,arr)=>{prompt+=(m.role==="user"?"### Usuário:\n":"### "+c.name+":\n")+(i===arr.length-1?um:m.text).replace(/```[\s\S]*?(```|$)/g,"[código enviado]").slice(0,1500)+"\n\n"});
   prompt+="### "+c.name+":\n";
   const mm=mo||(c.model!=="__auto"?c.model:"");
   const tries=[{m:mm,ctx:4096,len:+c.len||1024},{m:mm,ctx:4096,len:512},{m:mm,ctx:2048,len:256},{m:"",ctx:2048,len:256}];
@@ -244,8 +268,8 @@ async function send(){
   const status=x=>{if(S.cur===id)$("hS").textContent=x};
   try{
     const pr=await prepare(t,pend,status);
-    const mo=c.model==="__auto"?pickModel(pr.task):null;if(pr.extra)c._v=1;
-    if(mo)pre="🧭 "+pr.label+" → "+mo.replace(/^.*\//,"")+"\n";
+    const mo=(c.provider!=="opencode"&&c.model==="__auto")?pickModel(pr.task):null;if(pr.extra)c._v=1;
+    if(c.provider==="opencode")pre="🧭 "+pr.label+" → OpenCode: "+c.ocModel+"\n";else if(mo)pre="🧭 "+pr.label+" → "+mo.replace(/^.*\//,"")+"\n";
     status("digitando...");
     const out=await ask(c,status,pr.extra,mo);
     S.chats[id].push({role:"assistant",text:pre+(out||"(sem resposta)"),time:Date.now()});
@@ -630,14 +654,27 @@ function editContact(id){
   editId=id;const c=id?S.contacts.find(x=>x.id===id):{emoji:"🤖",name:"",model:"",len:1200,persona:CODE_RULES};
   $("dCt").textContent=id?"Editar contato":"Novo contato IA";
   $("cE").value=c.emoji;$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
-  fillModels(c.model);$("dC").showModal();
+  fillModels(c.model);$("cProv").value=c.provider||"horde";$("cOM").value=c.ocModel||"";$("ocBox").style.display=$("cProv").value==="opencode"?"":"none";$("dC").showModal();
 }
 $("bAdd").onclick=()=>editContact(null);
 $("bEdit").onclick=()=>editContact(S.cur);
 $("cX").onclick=()=>$("dC").close();
+$("cProv").onchange=()=>{$("ocBox").style.display=$("cProv").value==="opencode"?"":"none"};
+const ocBase=()=>"https://opencode.ai/inference"+((S.ocPlan||"payg")==="go"?"/go":"");
+$("ocLoad").onclick=async e=>{
+  e.preventDefault();
+  if(!S.ocKey){alert("Cole a chave do OpenCode em Config primeiro.");return}
+  try{
+    const r=await fetch(ocBase()+"/openai/v1/models",{headers:{Authorization:"Bearer "+S.ocKey}});
+    const j=await r.json();const l=(j.data||[]).map(x=>x.id);
+    if(!l.length)throw new Error(JSON.stringify(j).slice(0,150));
+    $("ocList").innerHTML="";l.forEach(x=>{const o=document.createElement("option");o.value=x;$("ocList").appendChild(o)});
+    alert(l.length+" modelos. Toque no campo de modelo para escolher.");
+  }catch(err){alert("Não consegui listar: "+err.message)}
+};
 $("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
 $("cOk").onclick=()=>{
-  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value};
+  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,ocModel:$("cOM").value.trim()};
   if(editId)Object.assign(S.contacts.find(x=>x.id===editId),o);
   else{const id="c"+Date.now();S.contacts.push({id,...o});editId=id}
   save();$("dC").close();renderList();open(editId);
@@ -648,7 +685,7 @@ $("cDel").onclick=()=>{
   $("chat").style.display="none";$("empty").style.display="";document.body.classList.remove("inchat");renderList();
 };
 $("bClr").onclick=()=>{if(confirm("Limpar conversa?")){S.chats[S.cur]=[];save();renderMsgs();renderList()}};
-$("bCfg").onclick=()=>{$("sK").value=S.key;$("sA").value=S.appName||"";$("sT").value=S.ghToken||"";$("dS").showModal()};
+$("bCfg").onclick=()=>{$("sK").value=S.key;$("sA").value=S.appName||"";$("sO").value=S.ocKey||"";$("sP").value=S.ocPlan||"payg";$("sT").value=S.ghToken||"";$("dS").showModal()};
 $("sX").onclick=()=>$("dS").close();
 function pristine(){
   const c=document.documentElement.cloneNode(true);
@@ -664,7 +701,7 @@ $("sSelf").onclick=()=>{
   if(!S.cur){alert("Abra uma conversa primeiro (toque em uma IA) e depois volte em Config.");return}
   $("dS").close();makeApk(pristine(),true);
 };
-$("sOk").onclick=()=>{S.key=$("sK").value.trim()||"0000000000";S.appName=$("sA").value.trim()||"Meu App";S.ghToken=$("sT").value.trim();save();$("dS").close()};
+$("sOk").onclick=()=>{S.ocKey=$("sO").value.trim();S.ocPlan=$("sP").value;S.key=$("sK").value.trim()||"0000000000";S.appName=$("sA").value.trim()||"Meu App";S.ghToken=$("sT").value.trim();save();$("dS").close()};
 $("back").onclick=()=>goList();$("bCfg2").onclick=()=>$("bCfg").click();
 function goList(){S.cur=null;document.body.classList.remove("inchat");$("chat").style.display="none";$("empty").style.display="";renderList()}
 window.__back=function(){
