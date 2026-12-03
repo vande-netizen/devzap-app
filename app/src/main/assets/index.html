@@ -232,16 +232,32 @@ async function askOC(c,persona,code,ch,um,imgs,status){
   if(p==="gemini"){
     const contents=hist.map((h,i)=>{const parts=[{text:h.text}];if(i===hist.length-1&&imgs)imgs.forEach(b=>parts.push({inline_data:{mime_type:"image/jpeg",data:b}}));return{role:h.role==="user"?"user":"model",parts}});
     const call=m=>jfetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:8192}})});
-    let j;
-    try{j=await call(c.ocModel)}
-    catch(e){
-      if(!/not found|not supported|404|no longer|deprecated/i.test(e.message))throw e;
-      status("🔄 Modelo indisponível, procurando outro Gemini...");
-      const l=await jfetch("https://generativelanguage.googleapis.com/v1beta/models?key="+encodeURIComponent(key)+"&pageSize=100");
-      const ok=(l.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/","")).filter(n=>/flash/.test(n)&&!/image|tts|live|audio|thinking|exp/.test(n)).sort().reverse();
-      if(!ok.length)throw e;
-      c.ocModel=ok[0];save();j=await call(ok[0]);
+    let j=null,lastE=null,order=[c.ocModel],extended=false;
+    const busy=e=>/high demand|overload|unavailable|quota|rate|exhaust|try again|503|429|500/i.test(e.message);
+    const gone=e=>/not found|not supported|404|no longer|deprecated/i.test(e.message);
+    for(let k=0;k<order.length&&!j;k++){
+      for(let n=0;n<2&&!j;n++){
+        try{j=await call(order[k]);if(k>0){c.ocModel=order[k];save()}}
+        catch(e){
+          lastE=e;
+          if(!busy(e)&&!gone(e))throw e;
+          if(busy(e)&&n===0){status("⏳ Gemini ocupado, tentando de novo...");await sleep(4000);continue}
+          break;
+        }
+      }
+      if(!j&&!extended&&k===order.length-1){
+        extended=true;
+        try{
+          status("🔄 Procurando outro Gemini disponível...");
+          const l=await jfetch("https://generativelanguage.googleapis.com/v1beta/models?key="+encodeURIComponent(key)+"&pageSize=100");
+          const ok=(l.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/","")).filter(n=>/flash/.test(n)&&!/image|tts|live|audio|thinking|exp|robotics|computer/.test(n)&&n!==c.ocModel);
+          ok.sort((x,y)=>(/lite/.test(x)?1:0)-(/lite/.test(y)?1:0)||(y>x?1:-1));
+          ok.slice(0,5).forEach(x=>order.push(x));
+        }catch(_e){}
+      }
+      if(!j&&k<order.length-1)status("🔄 Tentando "+order[k+1]+"...");
     }
+    if(!j)throw lastE;
     const cd=j.candidates&&j.candidates[0];
     if(!cd||!cd.content)throw new Error("Gemini não respondeu"+(j.promptFeedback?": "+JSON.stringify(j.promptFeedback.blockReason||""):cd&&cd.finishReason?": "+cd.finishReason:"."));
     return(cd.content.parts.map(x=>x.text||"").join("")).trim();
