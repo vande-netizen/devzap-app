@@ -110,7 +110,9 @@ dialog textarea{height:90px;resize:vertical}
     <option value="gemini">Google Gemini (grátis, vê imagens)</option>
     <option value="openrouter">OpenRouter (modelos :free)</option>
     <option value="groq">Groq (grátis, rápido)</option>
+    <option value="local">Local no celular (Ollama / llama.cpp)</option>
     <option value="opencode">OpenCode (pago)</option></select>
+  <div id="lBox" style="display:none"><label>Endereço do servidor local</label><input id="cUrl" placeholder="http://127.0.0.1:11434/v1"><p style="font-size:12px;color:#8696a0;margin-top:4px">Ollama: porta 11434. llama.cpp (llama-server): porta 8080, use http://127.0.0.1:8080/v1</p></div>
   <div id="ocBox" style="display:none">
     <label>Modelo desta IA</label>
     <input id="cOM" list="ocList" placeholder="modelo"><datalist id="ocList"></datalist>
@@ -246,9 +248,9 @@ async function askOC(c,persona,code,ch,um,imgs,status){
   const key=KEYOF(p);
   if(!key)throw new Error("Cole a chave deste provedor em Config.");
   if(!c.ocModel)throw new Error("Escolha o modelo em Editar.");
-  const sys=persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,p==="gemini"?400000:p==="pollinations"?6000:50000)+"\n```":"");
+  const sys=persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,p==="gemini"?400000:(p==="pollinations"||p==="local")?10000:50000)+"\n```":"");
   const rawh=ch.slice(-10).filter(m=>!/^⚠/.test(m.text)&&!/^(☁|📦|✅)/.test(m.text));
-  const hist0=rawh.map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,i===arr.length-1?(p==="gemini"?400000:p==="horde"?6000:60000):6000)}));
+  const hist0=rawh.map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,i===arr.length-1?(p==="gemini"?400000:(p==="horde"||p==="local")?10000:60000):6000)}));
   const hist=[];
   hist0.forEach(h=>{if(hist.length&&hist[hist.length-1].role===h.role)hist[hist.length-1].text+="\n\n"+h.text;else hist.push({...h})});
   while(hist.length&&hist[0].role!=="user")hist.shift();
@@ -312,13 +314,13 @@ async function askOC(c,persona,code,ch,um,imgs,status){
     if(!cd||!cd.content)throw new Error("Gemini não respondeu"+(j.promptFeedback?": "+JSON.stringify(j.promptFeedback.blockReason||""):cd&&cd.finishReason?": "+cd.finishReason:"."));
     return(cd.content.parts.map(x=>x.text||"").join("")).trim();
   }
-  const url=({pollinations:"https://text.pollinations.ai/openai",openrouter:"https://openrouter.ai/api/v1/chat/completions",groq:"https://api.groq.com/openai/v1/chat/completions",opencode:ocBase()+"/openai/v1/chat/completions"})[p];
+  const url=({local:(c.localUrl||"http://127.0.0.1:11434/v1").replace(/\/$/,"")+"/chat/completions",pollinations:"https://text.pollinations.ai/openai",openrouter:"https://openrouter.ai/api/v1/chat/completions",groq:"https://api.groq.com/openai/v1/chat/completions",opencode:ocBase()+"/openai/v1/chat/completions"})[p];
   const headers={"Content-Type":"application/json"};
-  if(p!=="pollinations")headers.Authorization="Bearer "+key;
+  if(p!=="pollinations"&&p!=="local")headers.Authorization="Bearer "+key;
   if(p==="opencode")headers["x-opencode-session"]="ses_devzap_"+c.id;
   const body=JSON.stringify({model:c.ocModel,messages:[{role:"system",content:sys},...hist.map(h=>({role:h.role,content:h.text}))],max_tokens:p==="pollinations"?3000:6000,temperature:.4});
   for(let n=0;n<3;n++){
-    const r=await fetch(url,{method:"POST",headers,body});
+    let r;try{r=await fetch(url,{method:"POST",headers,body})}catch(fe){throw new Error(p==="local"?"Não consegui falar com o servidor local em "+url+". Ele está ligado? (no Ollama use OLLAMA_ORIGINS=*)":fe.message)}
     const t=await r.text();let j=null;try{j=JSON.parse(t)}catch(_e){}
     const msg=(j&&(j.error&&(j.error.message||j.error)||j.message))||t.slice(0,150);
     if(p==="pollinations"&&/Retry after (\d+)s/.test(String(msg))&&n<2){
@@ -1011,23 +1013,25 @@ function editContact(id){
   editId=id;const c=id?S.contacts.find(x=>x.id===id):{emoji:"🤖",name:"",model:"",len:1200,persona:CODE_RULES};
   $("dCt").textContent=id?"Editar contato":"Novo contato IA";
   $("cE").value=c.emoji;$("cPrj").value=c.project||"";$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
-  fillModels(c.model);$("cProv").value=c.provider||"horde";$("cOM").value=c.ocModel||"";$("ocBox").style.display=$("cProv").value==="opencode"?"":"none";$("dC").showModal();
+  fillModels(c.model);$("cProv").value=c.provider||"horde";$("cUrl").value=c.localUrl||"";$("lBox").style.display=$("cProv").value==="local"?"":"none";$("cOM").value=c.ocModel||"";$("ocBox").style.display=$("cProv").value==="opencode"?"":"none";$("dC").showModal();
 }
 $("bAdd").onclick=()=>editContact(null);
 $("bEdit").onclick=()=>editContact(S.cur);
 $("cX").onclick=()=>$("dC").close();
-const DEFM={pollinations:"openai-fast",gemini:"gemini-3.5-flash-lite",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:""};
-$("cProv").onchange=()=>{const p=$("cProv").value;$("ocBox").style.display=p==="horde"?"none":"";if(p!=="horde")$("cOM").value=DEFM[p]||""};
+const DEFM={pollinations:"openai-fast",gemini:"gemini-3.5-flash-lite",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:"",local:""};
+$("cProv").onchange=()=>{const p=$("cProv").value;$("ocBox").style.display=p==="horde"?"none":"";$("lBox").style.display=p==="local"?"":"none";if(p==="local"&&!$("cUrl").value)$("cUrl").value="http://127.0.0.1:11434/v1";if(p!=="horde")$("cOM").value=DEFM[p]||""};
 const ocBase=()=>"https://opencode.ai/inference"+((S.ocPlan||"payg")==="go"?"/go":"");
-const KEYOF=p=>({gemini:S.geKey,openrouter:S.orKey,groq:S.gqKey,opencode:S.ocKey,pollinations:"-"})[p];
+const KEYOF=p=>({gemini:S.geKey,openrouter:S.orKey,groq:S.gqKey,opencode:S.ocKey,pollinations:"-",local:"-"})[p];
 $("ocLoad").onclick=async e=>{
   e.preventDefault();const p=$("cProv").value;
   if(!KEYOF(p)){alert("Cole a chave deste provedor em Config primeiro.");return}
+  window.__lurl=($("cUrl").value||"http://127.0.0.1:11434/v1").trim().replace(/\/$/,"");
   try{
     let l=[];
     if(p==="gemini"){const j=await jfetch("https://generativelanguage.googleapis.com/v1beta/models?key="+encodeURIComponent(S.geKey)+"&pageSize=100");l=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/",""))}
     else if(p==="openrouter"){const j=await jfetch("https://openrouter.ai/api/v1/models");l=j.data.map(m=>m.id).filter(x=>/:free$/.test(x))}
     else if(p==="groq"){const j=await jfetch("https://api.groq.com/openai/v1/models",{headers:{Authorization:"Bearer "+S.gqKey}});l=j.data.map(m=>m.id)}
+    else if(p==="local"){const j=await jfetch(window.__lurl+"/models");l=(j.data||[]).map(m=>m.id)}
     else if(p==="pollinations"){const j=await jfetch("https://text.pollinations.ai/models");l=j.map(m=>m.name||m)}
     else{const j=await jfetch(ocBase()+"/openai/v1/models",{headers:{Authorization:"Bearer "+S.ocKey}});l=j.data.map(m=>m.id)}
     if(!l.length)throw new Error("lista vazia");
@@ -1040,7 +1044,7 @@ $("ocLoad").onclick=async e=>{
 $("cClone").onclick=cloneRepo;
 $("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
 $("cOk").onclick=()=>{
-  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,ocModel:$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
+  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,localUrl:$("cUrl").value.trim(),ocModel:$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
   if(editId)Object.assign(S.contacts.find(x=>x.id===editId),o);
   else{const id="c"+Date.now();S.contacts.push({id,...o});editId=id}
   save();$("dC").close();renderList();open(editId);
