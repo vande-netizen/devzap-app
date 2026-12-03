@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#008069">
+<title>DevZap • IAs que programam</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#0b141a;color:#e9edef;display:flex;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+#side{width:380px;max-width:100%;border-right:1px solid #222d34;display:flex;flex-direction:column;background:#111b21}
+#main{flex:1;display:flex;flex-direction:column;min-width:0;background:#0b141a;position:relative}
+.top{background:#202c33;padding:10px 10px;display:flex;align-items:center;gap:8px;min-height:60px;flex-wrap:wrap}
+.top h1{font-size:19px;flex:1}
+.tb{background:#2a3942;border-radius:18px;padding:9px 13px;font-size:14px;white-space:nowrap}
+.ib{width:40px;height:40px;border-radius:50%;font-size:19px}
+.ib:hover{background:#2a3942}
+#contacts{flex:1;overflow:auto}
+.ct{display:flex;gap:12px;padding:12px 14px;align-items:center;border-bottom:1px solid #1d282f;cursor:pointer}
+.ct:hover,.ct.on{background:#202c33}
+.av{width:48px;height:48px;border-radius:50%;background:#2a3942;display:flex;align-items:center;justify-content:center;font-size:25px;flex:none}
+.ct .i{flex:1;min-width:0}
+.ct .n{font-weight:600}
+.ct .l{color:#8696a0;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#empty{flex:1;display:flex;align-items:center;justify-content:center;color:#8696a0;text-align:center;padding:30px}
+#chat{flex:1;display:none;flex-direction:column;min-height:0}
+#msgs{flex:1;overflow:auto;padding:14px 8%;display:flex;flex-direction:column;gap:5px;background:#0b141a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Ccircle cx='3' cy='3' r='1.2' fill='%23ffffff' fill-opacity='.04'/%3E%3C/svg%3E")}
+.b{max-width:min(85%,640px);padding:7px 10px 18px;border-radius:9px;position:relative;font-size:15px;line-height:1.4;box-shadow:0 1px 1px #0005;word-break:break-word}
+.b.u{background:#005c4b;align-self:flex-end;border-top-right-radius:2px}
+.b.a{background:#202c33;align-self:flex-start;border-top-left-radius:2px}
+.b .t{white-space:pre-wrap}
+.b .h{position:absolute;right:8px;bottom:3px;font-size:11px;color:#ffffff99}
+.code{background:#0b141a;border:1px solid #2a3942;border-radius:8px;margin:6px 0;overflow:hidden}
+.code .ch{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#17222a;font-size:13px;color:#8696a0}
+.code .ch b{flex:1;color:#e9edef}
+.code pre{max-height:140px;overflow:auto;padding:8px 10px;font:12px/1.4 ui-monospace,Consolas,monospace;color:#c9d1d9;white-space:pre}
+.acts{display:flex;flex-wrap:wrap;gap:6px;padding:8px}
+.acts button{background:#2a3942;border-radius:16px;padding:7px 12px;font-size:13px}
+.acts button.g{background:#00a884;color:#06130f;font-weight:600}
+.sys{align-self:center;background:#182229;color:#8696a0;font-size:12.5px;padding:5px 12px;border-radius:8px}
+#bar{background:#202c33;padding:8px 10px;display:flex;gap:8px;align-items:flex-end}
+#inp{flex:1;background:#2a3942;border:0;border-radius:20px;padding:10px 14px;resize:none;max-height:130px;height:42px;outline:none;line-height:1.35}
+#send{width:54px;height:44px;border-radius:22px;background:#00a884;font-size:15px;font-weight:600;color:#06130f;flex:none}
+#send:disabled{opacity:.5}
+#back{display:none}
+.stat{font-size:12.5px;color:#8696a0}
+dialog{background:#202c33;color:#e9edef;border:0;border-radius:14px;padding:18px;width:min(440px,94vw);max-height:92vh;overflow:auto}
+dialog::backdrop{background:#000a}
+dialog label{display:block;font-size:12px;color:#8696a0;margin:10px 0 4px}
+dialog input,dialog select,dialog textarea{width:100%;background:#2a3942;border:0;border-radius:8px;padding:9px;outline:none}
+dialog textarea{height:90px;resize:vertical}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.row button{padding:9px 16px;border-radius:18px;background:#2a3942}
+.row .g{background:#00a884;color:#06130f;font-weight:600}
+#pv{width:100vw;height:100vh;max-width:none;max-height:none;padding:0;border-radius:0;display:none;flex-direction:column}
+#pv[open]{display:flex}
+#pv iframe{flex:1;border:0;background:#fff}
+@media(max-width:800px){
+ #side{width:100%}
+ body.inchat #side{display:none}
+ body:not(.inchat) #main{display:none}
+ #back{display:block}
+ #msgs{padding:10px 8px}
+}
+</style>
+</head>
+<body>
+<aside id="side">
+  <div class="top"><h1>DevZap</h1><button class="tb" id="bAdd">+ Novo</button><button class="tb" id="bCfg">Config</button></div>
+  <div id="contacts"></div>
+</aside>
+<section id="main">
+  <div id="empty"><div><div style="font-size:60px">💬</div><h2 style="margin:8px 0">DevZap</h2><p>Escolha uma IA para conversar.<br>Peça "crie um app de ..." e ela programa pra você.</p></div></div>
+  <div id="chat">
+    <div class="top">
+      <button class="tb" id="back">‹ Voltar</button>
+      <div class="av" id="hAv"></div>
+      <div style="flex:1;min-width:0"><div id="hN" style="font-weight:600"></div><div class="stat" id="hS"></div></div>
+      <button class="tb" id="bEdit">Editar</button>
+      <button class="tb" id="bClr">Limpar</button>
+      <button class="tb" id="bCfg2">Config</button>
+    </div>
+    <div id="msgs"></div>
+    <div id="bar">
+      <textarea id="inp" rows="1" placeholder="Mensagem"></textarea>
+      <button id="send">Enviar</button>
+    </div>
+  </div>
+</section>
+
+<dialog id="dC">
+  <h3 id="dCt">Contato IA</h3>
+  <label>Emoji</label><input id="cE" maxlength="2">
+  <label>Nome</label><input id="cN">
+  <label>Modelo do AI Horde <button id="cRef" style="font-size:12px;color:#00a884">⟳ atualizar</button></label>
+  <select id="cM"></select>
+  <label>Personalidade / instruções</label><textarea id="cP"></textarea>
+  <label>Tamanho máx. da resposta (tokens)</label><input id="cL" type="number">
+  <div class="row"><button id="cDel">Excluir</button><button id="cX">Cancelar</button><button class="g" id="cOk">Salvar</button></div>
+</dialog>
+
+<dialog id="dS">
+  <h3>Configurações</h3>
+  <label>Chave da API do AI Horde</label><input id="sK">
+  <label>Token do GitHub (para compilar o APK na nuvem)</label><input id="sT" type="password" placeholder="ghp_... ou github_pat_...">
+  <p style="font-size:12px;color:#8696a0;margin-top:4px">Crie em github.com/settings/tokens/new (clássico) marcando <b>repo</b> e <b>workflow</b>. O token fica só neste aparelho.</p>
+  <label>Nome do app no APK (padrão)</label><input id="sA" placeholder="Meu App">
+  <p style="margin-top:12px"><button class="tb" id="sSelf">Compilar o próprio DevZap em APK</button></p>
+  <div class="row"><button id="sX">Cancelar</button><button class="g" id="sOk">Salvar</button></div>
+</dialog>
+
+<dialog id="pv">
+  <div class="top"><button class="tb" id="pvX">‹ Fechar</button><h1 style="font-size:16px;flex:1">Pré-visualização</h1></div>
+  <iframe id="pvF" sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe>
+</dialog>
+
+<script>
+const HORDE="https://aihorde.net/api/v2";
+const $=id=>document.getElementById(id);
+const CODE_RULES=`Você programa apps. Quando o usuário pedir um app, aplicativo, APK, site ou jogo, entregue UM único arquivo HTML completo (CSS e JavaScript embutidos, sem bibliotecas externas, layout responsivo para celular, com <meta name="viewport" content="width=device-width, initial-scale=1">) dentro de um bloco \`\`\`html ... \`\`\`. O HTML será empacotado em um APK Android via WebView, então use localStorage se precisar salvar dados. Se já existir código anterior na conversa, altere-o e devolva o arquivo completo. Explique em no máximo 2 frases, em português.`;
+const DEF=[
+ {id:"c1",emoji:"👨‍💻",name:"Dev APK",model:"",len:1200,persona:CODE_RULES},
+ {id:"c2",emoji:"🎮",name:"Mestre dos Jogos",model:"",len:1200,persona:CODE_RULES+" Você é especialista em jogos simples e divertidos."},
+ {id:"c3",emoji:"🤖",name:"Assistente",model:"",len:600,persona:"Você é um assistente simpático. Responda em português de forma curta. Se o usuário pedir um app ou código, entregue um único arquivo HTML completo em um bloco ```html."}
+];
+let S=JSON.parse(localStorage.getItem("zc3")||"null")||{key:"1IJXU3jdNV-s4tX-5FKpTQ",appName:"Meu App",contacts:DEF,chats:{},cur:null};
+const save=()=>localStorage.setItem("zc3",JSON.stringify(S));
+let models=[],busy=false,editId=null;
+const cur=()=>S.contacts.find(c=>c.id===S.cur);
+const hhmm=t=>new Date(t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- lista ---------- */
+function renderList(){
+  const box=$("contacts");box.innerHTML="";
+  S.contacts.forEach(c=>{
+    const ch=S.chats[c.id]||[];const last=ch[ch.length-1];
+    const d=document.createElement("div");d.className="ct"+(c.id===S.cur?" on":"");
+    d.innerHTML='<div class="av"></div><div class="i"><div class="n"></div><div class="l"></div></div>';
+    d.querySelector(".av").textContent=c.emoji;d.querySelector(".n").textContent=c.name;
+    d.querySelector(".l").textContent=last?(last.role==="user"?"Você: ":"")+last.text.replace(/```[\s\S]*?(```|$)/g,"[código]").slice(0,60):(c.model?c.model.replace(/^.*\//,""):"Qualquer modelo");
+    d.onclick=()=>open(c.id);box.appendChild(d);
+  });
+}
+function open(id){
+  
+  S.cur=id;save();document.body.classList.add("inchat");
+  $("empty").style.display="none";$("chat").style.display="flex";
+  const c=cur();$("hAv").textContent=c.emoji;$("hN").textContent=c.name;$("hS").textContent=c.model?c.model.replace(/^.*\//,""):"qualquer modelo";
+  renderList();renderMsgs();
+}
+/* ---------- mensagens ---------- */
+function parts(text){
+  const out=[];const re=/```([\w-]*)\s*\n([\s\S]*?)(```|$)/g;let i=0,m;
+  while((m=re.exec(text))){if(m.index>i)out.push({t:"text",v:text.slice(i,m.index)});out.push({t:"code",lang:m[1]||"txt",v:m[2].trim()});i=re.lastIndex;if(m[0]==="")break}
+  if(i<text.length)out.push({t:"text",v:text.slice(i)});return out;
+}
+function bubble(m){
+  const b=document.createElement("div");b.className="b "+(m.role==="user"?"u":"a");
+  parts(m.text).forEach(p=>{
+    if(p.t==="text"){if(!p.v.trim())return;const d=document.createElement("div");d.className="t";d.textContent=p.v.trim();b.appendChild(d)}
+    else{
+      const isH=/html|htm/i.test(p.lang)||/<html|<!doctype/i.test(p.v);
+      const w=document.createElement("div");w.className="code";
+      w.innerHTML='<div class="ch"><span>📄</span><b></b><span></span></div><pre></pre>';
+      w.querySelector("b").textContent=isH?"app.html":"código ("+p.lang+")";
+      w.querySelector(".ch span:last-child").textContent=p.v.split("\n").length+" linhas";
+      w.querySelector("pre").textContent=p.v;
+      const a=document.createElement("div");a.className="acts";
+      const btn=(l,f,g)=>{const x=document.createElement("button");x.textContent=l;if(g)x.className="g";x.onclick=f;a.appendChild(x)};
+      if(isH){btn("▶ Testar",()=>preview(p.v));btn("☁ Gerar APK (nuvem)",()=>makeApk(p.v,true),1);btn("📦 Projeto ZIP",()=>makeApk(p.v,false))}
+      btn("📋 Copiar",e=>{navigator.clipboard.writeText(p.v);e.target.textContent="✓ Copiado";setTimeout(()=>e.target.textContent="📋 Copiar",1200)});
+      if(isH)btn("⬇ HTML",()=>dl(new Blob([p.v],{type:"text/html"}),"app.html"));
+      w.appendChild(a);b.appendChild(w);
+    }
+  });
+  const h=document.createElement("span");h.className="h";h.textContent=hhmm(m.time);b.appendChild(h);
+  return b;
+}
+function renderMsgs(){
+  const box=$("msgs");box.innerHTML="";
+  const ch=S.chats[S.cur]||[];
+  if(!ch.length){const s=document.createElement("div");s.className="sys";s.textContent="Peça: \"crie um app de lista de tarefas\" e depois toque em ☁ Gerar APK";box.appendChild(s)}
+  ch.forEach(m=>box.appendChild(bubble(m)));box.scrollTop=1e9;
+}
+function lastHtml(id){
+  const ch=S.chats[id]||[];
+  for(let i=ch.length-1;i>=0;i--){const p=parts(ch[i].text).find(x=>x.t==="code"&&(/<html|<!doctype/i.test(x.v)));if(p)return p.v}
+  return "";
+}
+/* ---------- IA ---------- */
+async function jfetch(url,opt){
+  const r=await fetch(url,opt);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=null}
+  if(!r.ok)throw new Error((j&&(j.message||j.error))||("HTTP "+r.status));
+  return j;
+}
+async function ask(c,status){
+  const ch=S.chats[c.id]||[];
+  const code=lastHtml(c.id);
+  let prompt=c.persona.slice(0,2500)+"\n\n";
+  if(code)prompt+="Código atual do app:\n```html\n"+code.slice(0,5000)+"\n```\n\n";
+  ch.slice(-6).forEach(m=>{prompt+=(m.role==="user"?"### Usuário:\n":"### "+c.name+":\n")+m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]").slice(0,1200)+"\n\n"});
+  prompt+="### "+c.name+":\n";
+  const body={prompt,params:{max_context_length:4096,max_length:+c.len||1024,temperature:.4,top_p:.9,rep_pen:1.05,stop_sequence:["### Usuário:","### "+c.name+":"]},slow_workers:true};
+  if(c.model)body.models=[c.model];
+  const j=await jfetch(HORDE+"/generate/text/async",{method:"POST",headers:{"Content-Type":"application/json",apikey:S.key||"0000000000","Client-Agent":"devzap:3.0:user"},body:JSON.stringify(body)});
+  const t0=Date.now();
+  while(true){
+    await sleep(2500);
+    const s=await jfetch(HORDE+"/generate/text/status/"+j.id);
+    status("digitando... fila "+(s.queue_position??0)+" • "+Math.round((Date.now()-t0)/1000)+"s");
+    if(s.faulted)throw new Error("A geração falhou. Tente outro modelo.");
+    if(s.done&&s.generations?.[0])return s.generations[0].text.trim();
+    if(Date.now()-t0>600000)throw new Error("Tempo esgotado.");
+  }
+}
+async function send(){
+  const c=cur();const t=$("inp").value.trim();if(!c||!t||busy)return;
+  busy=true;$("send").disabled=true;$("inp").value="";$("inp").style.height="42px";
+  const id=c.id;(S.chats[id]=S.chats[id]||[]).push({role:"user",text:t,time:Date.now()});save();
+  if(S.cur===id)renderMsgs();renderList();
+  const base=c.model?c.model.replace(/^.*\//,""):"qualquer modelo";
+  const status=x=>{if(S.cur===id)$("hS").textContent=x};
+  try{
+    const out=await ask(c,status);
+    S.chats[id].push({role:"assistant",text:out||"(sem resposta)",time:Date.now()});
+  }catch(e){S.chats[id].push({role:"assistant",text:"⚠ "+e.message,time:Date.now()})}
+  save();busy=false;$("send").disabled=false;
+  if(S.cur===id){$("hS").textContent=base;renderMsgs()}renderList();
+}
+/* ---------- preview / download ---------- */
+function preview(h){$("pvF").srcdoc=h;$("pv").showModal();try{history.pushState({v:"pv"},"")}catch(e){}}
+$("pvX").onclick=()=>{$("pv").close();$("pvF").srcdoc=""};
+function dl(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+/* ---------- projeto Android (ZIP) ---------- */
+const crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=b=>{let c=~0;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return ~c>>>0};
+function zip(files){
+  const e=new TextEncoder(),loc=[],cen=[];let off=0;
+  for(const [name,content] of Object.entries(files)){
+    const n=e.encode(name),d=e.encode(content),crc=crc32(d);
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);lh.setUint16(10,0,true);lh.setUint16(12,33,true);
+    lh.setUint32(14,crc,true);lh.setUint32(18,d.length,true);lh.setUint32(22,d.length,true);lh.setUint16(26,n.length,true);
+    loc.push(new Uint8Array(lh.buffer),n,d);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint16(14,33,true);
+    ch.setUint32(16,crc,true);ch.setUint32(20,d.length,true);ch.setUint32(24,d.length,true);ch.setUint16(28,n.length,true);ch.setUint32(42,off,true);
+    cen.push(new Uint8Array(ch.buffer),n);
+    off+=30+n.length+d.length;
+  }
+  const cl=cen.reduce((s,x)=>s+x.length,0);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);end.setUint16(8,Object.keys(files).length,true);end.setUint16(10,Object.keys(files).length,true);end.setUint32(12,cl,true);end.setUint32(16,off,true);
+  return new Blob([...loc,...cen,new Uint8Array(end.buffer)],{type:"application/zip"});
+}
+function makeApk(html,cloud){
+  if(cloud&&!S.ghToken){const t=prompt("Cole aqui o seu token do GitHub (ghp_...):");if(!t)return;S.ghToken=t.trim();save()}
+  const raw=prompt("Nome do aplicativo:",S.appName||"Meu App");if(raw===null)return;
+  const name=(raw.trim()||"Meu App").replace(/[<>&"']/g,"");S.appName=name;save();
+  const pkg="com.devzap."+(name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"")||"app");
+  const files={
+"README.txt":`PROJETO ANDROID - ${name}
+
+Como gerar o APK:
+1) Instale o Android Studio (gratuito): https://developer.android.com/studio
+2) File > Open > escolha esta pasta (descompactada).
+3) Aguarde o Gradle sincronizar.
+4) Build > Build Bundle(s) / APK(s) > Build APK(s).
+5) O APK fica em app/build/outputs/apk/debug/app-debug.apk
+
+Sem PC? Envie app/src/main/assets/index.html para um conversor online de HTML para APK (ex.: WebIntoApp, AppsGeyser).
+`,
+"settings.gradle":`pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+rootProject.name = "${name}"
+include ':app'
+`,
+"build.gradle":`plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}
+`,
+"gradle.properties":`org.gradle.jvmargs=-Xmx2048m
+android.useAndroidX=true
+`,
+"app/build.gradle":`plugins { id 'com.android.application' }
+android {
+    namespace '${pkg}'
+    compileSdk 34
+    defaultConfig {
+        applicationId '${pkg}'
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+`,
+"app/src/main/AndroidManifest.xml":`<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application
+        android:label="${name}"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:usesCleartextTraffic="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+`,
+["app/src/main/java/"+pkg.replace(/\./g,"/")+"/MainActivity.java"]:`package ${pkg};
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.webkit.DownloadListener;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+
+public class MainActivity extends Activity {
+    private WebView web;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        web = new WebView(this);
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowUniversalAccessFromFileURLs(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                if (url.startsWith("file:")) return false;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) {}
+                return true;
+            }
+        });
+
+        web.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) {}
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onJsAlert(WebView v, String url, String msg, final JsResult r) {
+                new AlertDialog.Builder(MainActivity.this).setMessage(msg)
+                    .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { r.confirm(); }
+                    })
+                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        public void onCancel(DialogInterface d) { r.cancel(); }
+                    }).show();
+                return true;
+            }
+            @Override
+            public boolean onJsConfirm(WebView v, String url, String msg, final JsResult r) {
+                new AlertDialog.Builder(MainActivity.this).setMessage(msg)
+                    .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { r.confirm(); }
+                    })
+                    .setNegativeButton("Cancelar", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { r.cancel(); }
+                    })
+                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        public void onCancel(DialogInterface d) { r.cancel(); }
+                    }).show();
+                return true;
+            }
+            @Override
+            public boolean onJsPrompt(WebView v, String url, String msg, String def, final JsPromptResult r) {
+                final EditText et = new EditText(MainActivity.this);
+                et.setText(def);
+                new AlertDialog.Builder(MainActivity.this).setMessage(msg).setView(et)
+                    .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { r.confirm(et.getText().toString()); }
+                    })
+                    .setNegativeButton("Cancelar", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { r.cancel(); }
+                    })
+                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        public void onCancel(DialogInterface d) { r.cancel(); }
+                    }).show();
+                return true;
+            }
+        });
+
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript(
+            "(function(){try{return window.__back?window.__back():false}catch(e){return false}})()",
+            new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String v) {
+                    if ("true".equals(v)) return;
+                    if (web.canGoBack()) web.goBack(); else finish();
+                }
+            });
+    }
+}
+`,
+"app/src/main/assets/index.html":html
+  };
+  if(cloud){delete files["README.txt"];cloudBuild(files,name);return}
+  dl(zip(files),name.replace(/\s+/g,"_")+"_projeto_android.zip");
+  const ch=S.chats[S.cur];ch.push({role:"assistant",text:"📦 Projeto Android gerado: "+name+"_projeto_android.zip\n\nAbra no Android Studio e use Build > Build APK(s). As instruções estão no README.txt dentro do zip.",time:Date.now()});save();renderMsgs();
+}
+
+/* ---------- build na nuvem (GitHub Actions) ---------- */
+const WORKFLOW=`name: Build APK
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - run: gradle assembleDebug --no-daemon
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v\${{ github.run_number }}
+          name: APK v\${{ github.run_number }}
+          files: app/build/outputs/apk/debug/app-debug.apk
+`;
+const b64=s=>{const b=new TextEncoder().encode(s);let x="";b.forEach(c=>x+=String.fromCharCode(c));return btoa(x)};
+async function gh(path,opt={}){
+  const r=await fetch("https://api.github.com"+path,{...opt,headers:{Authorization:"Bearer "+S.ghToken,Accept:"application/vnd.github+json","Content-Type":"application/json",...(opt.headers||{})}});
+  const t=await r.text();let j=null;try{j=JSON.parse(t)}catch{}
+  if(!r.ok&&!(opt.allow&&opt.allow.includes(r.status)))throw new Error("GitHub "+r.status+": "+((j&&j.message)||t.slice(0,120)));
+  return {status:r.status,j};
+}
+async function cloudBuild(files,name){
+  const id=S.cur;const ch=S.chats[id];
+  const msg={role:"assistant",text:"☁ Iniciando build na nuvem...",time:Date.now()};ch.push(msg);
+  const upd=t=>{msg.text=t;save();if(S.cur===id)renderMsgs()};
+  try{
+    upd("☁ 1/5 Conectando ao GitHub...");
+    const me=(await gh("/user")).j.login;
+    const slug="devzap-"+(name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"app");
+    const ex=await gh(`/repos/${me}/${slug}`,{allow:[404]});
+    if(ex.status===404){
+      upd("☁ 2/5 Criando repositório "+slug+"...");
+      await gh("/user/repos",{method:"POST",body:JSON.stringify({name:slug,private:false,auto_init:true,description:"App gerado pelo DevZap"})});
+      await sleep(3000);
+    }
+    files[".github/workflows/build.yml"]=WORKFLOW;
+    const names=Object.keys(files);let i=0;
+    for(const p of names){
+      i++;upd(`☁ 3/5 Enviando arquivos (${i}/${names.length})...`);
+      const cur=await gh(`/repos/${me}/${slug}/contents/${p}`,{allow:[404]});
+      await gh(`/repos/${me}/${slug}/contents/${p}`,{method:"PUT",body:JSON.stringify({message:"DevZap: "+p,content:b64(files[p]),...(cur.status===200?{sha:cur.j.sha}:{})})});
+    }
+    upd("☁ 4/5 Iniciando compilação...");
+    const t0=Date.now()-8000;
+    let rd;
+    for(let k=0;k<5;k++){
+      rd=await gh(`/repos/${me}/${slug}/actions/workflows/build.yml/dispatches`,{method:"POST",body:JSON.stringify({ref:"main"}),allow:[404,422]});
+      if(rd.status===204||rd.status===200)break;await sleep(4000);
+    }
+    if(rd.status>=400)throw new Error("Não consegui iniciar o workflow: "+(rd.j&&rd.j.message));
+    let run=null;
+    while(Date.now()-t0<20*60000){
+      await sleep(7000);
+      const rs=(await gh(`/repos/${me}/${slug}/actions/runs?event=workflow_dispatch&per_page=5`)).j.workflow_runs||[];
+      run=rs.find(x=>new Date(x.created_at).getTime()>=t0)||null;
+      if(run){
+        upd(`☁ 5/5 Compilando... (${run.status==="queued"?"na fila":"em andamento"}, ${Math.round((Date.now()-t0)/1000)}s)\nAcompanhar: ${run.html_url}`);
+        if(run.status==="completed")break;
+      }else upd("☁ 5/5 Aguardando o GitHub iniciar...");
+    }
+    if(!run||run.status!=="completed")throw new Error("Tempo esgotado. Veja em https://github.com/"+me+"/"+slug+"/actions");
+    if(run.conclusion!=="success")throw new Error("A compilação falhou. Veja os detalhes: "+run.html_url+"\nCopie o erro e cole aqui no chat para a IA corrigir.");
+    const rel=await gh(`/repos/${me}/${slug}/releases/tags/v${run.run_number}`);
+    const a=(rel.j.assets||[])[0];
+    upd("✅ APK pronto!\n"+(a?a.browser_download_url:rel.j.html_url)+"\n\nToque no link no celular, baixe e instale (permita \"fontes desconhecidas\" se pedir).");
+    if(a){const el=document.createElement("a");el.href=a.browser_download_url;el.click()}
+  }catch(e){upd("⚠ "+e.message)}
+}
+/* ---------- modelos ---------- */
+async function loadModels(){
+  try{const l=await jfetch(HORDE+"/status/models?type=text");models=l.filter(x=>x.count>0).sort((a,b)=>b.count-a.count)}catch{}
+}
+function fillModels(sel){
+  const s=$("cM");s.innerHTML="";s.add(new Option("Qualquer modelo disponível",""));
+  models.forEach(x=>s.add(new Option(x.name.replace(/^koboldcpp\//,"")+" ("+x.count+" online)",x.name)));
+  if(sel&&![...s.options].some(o=>o.value===sel))s.add(new Option(sel,sel));
+  s.value=sel||"";
+}
+/* ---------- diálogos ---------- */
+function editContact(id){
+  editId=id;const c=id?S.contacts.find(x=>x.id===id):{emoji:"🤖",name:"",model:"",len:1200,persona:CODE_RULES};
+  $("dCt").textContent=id?"Editar contato":"Novo contato IA";
+  $("cE").value=c.emoji;$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
+  fillModels(c.model);$("dC").showModal();
+}
+$("bAdd").onclick=()=>editContact(null);
+$("bEdit").onclick=()=>editContact(S.cur);
+$("cX").onclick=()=>$("dC").close();
+$("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
+$("cOk").onclick=()=>{
+  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value};
+  if(editId)Object.assign(S.contacts.find(x=>x.id===editId),o);
+  else{const id="c"+Date.now();S.contacts.push({id,...o});editId=id}
+  save();$("dC").close();renderList();open(editId);
+};
+$("cDel").onclick=()=>{
+  if(!confirm("Excluir este contato e a conversa?"))return;
+  S.contacts=S.contacts.filter(x=>x.id!==editId);delete S.chats[editId];S.cur=null;save();$("dC").close();
+  $("chat").style.display="none";$("empty").style.display="";document.body.classList.remove("inchat");renderList();
+};
+$("bClr").onclick=()=>{if(confirm("Limpar conversa?")){S.chats[S.cur]=[];save();renderMsgs();renderList()}};
+$("bCfg").onclick=()=>{$("sK").value=S.key;$("sA").value=S.appName||"";$("sT").value=S.ghToken||"";$("dS").showModal()};
+$("sX").onclick=()=>$("dS").close();
+function pristine(){
+  const c=document.documentElement.cloneNode(true);
+  c.querySelector("#contacts").innerHTML="";c.querySelector("#msgs").innerHTML="";
+  c.querySelector("body").removeAttribute("class");
+  c.querySelector("#chat").removeAttribute("style");c.querySelector("#empty").removeAttribute("style");
+  c.querySelectorAll("dialog").forEach(d=>d.removeAttribute("open"));
+  c.querySelector("#pvF").removeAttribute("srcdoc");
+  return "<!DOCTYPE html>\n"+c.outerHTML;
+}
+$("sSelf").onclick=()=>{
+  S.ghToken=$("sT").value.trim()||S.ghToken;save();
+  if(!S.cur){alert("Abra uma conversa primeiro (toque em uma IA) e depois volte em Config.");return}
+  $("dS").close();makeApk(pristine(),true);
+};
+$("sOk").onclick=()=>{S.key=$("sK").value.trim()||"0000000000";S.appName=$("sA").value.trim()||"Meu App";S.ghToken=$("sT").value.trim();save();$("dS").close()};
+$("back").onclick=()=>goList();$("bCfg2").onclick=()=>$("bCfg").click();
+function goList(){S.cur=null;document.body.classList.remove("inchat");$("chat").style.display="none";$("empty").style.display="";renderList()}
+window.__back=function(){
+  if($("pv").open){$("pv").close();$("pvF").srcdoc="";return true}
+  const od=document.querySelectorAll("dialog[open]");
+  if(od.length){od.forEach(d=>d.close());return true}
+  if(document.body.classList.contains("inchat")){goList();return true}
+  return false;
+};
+function trap(){try{history.pushState({t:1},"")}catch(e){}}
+trap();trap();
+addEventListener("popstate",()=>{
+  if($("pv").open){$("pv").close();$("pvF").srcdoc="";trap();return}
+  const od=document.querySelectorAll("dialog[open]");
+  if(od.length){od.forEach(d=>d.close());trap();return}
+  if(document.body.classList.contains("inchat"))goList();
+  trap();
+});
+
+$("send").onclick=send;
+$("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&innerWidth>800){e.preventDefault();send()}});
+$("inp").addEventListener("input",e=>{e.target.style.height="42px";e.target.style.height=Math.min(e.target.scrollHeight,130)+"px"});
+renderList();loadModels();
+S.cur=null;
+</script>
+</body>
+</html>
