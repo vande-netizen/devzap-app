@@ -238,14 +238,14 @@ async function askOC(c,persona,code,ch,um,imgs,status){
     status("📡 Enviando para o Gemini...");
     const contents=hist.map((h,i)=>{const parts=[{text:h.text}];if(i===hist.length-1&&imgs)imgs.forEach(b=>parts.push({inline_data:{mime_type:"image/jpeg",data:b}}));return{role:h.role==="user"?"user":"model",parts}});
     const call=async m=>{
-      const ac=new AbortController();let idle=setTimeout(()=>ac.abort(),45000);
+      const ac=new AbortController();let idle=setTimeout(()=>ac.abort(),25000);
       try{
         const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":streamGenerateContent?alt=sse&key="+encodeURIComponent(key),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:8192}})});
         if(!r.ok){const t=await r.text();let e=null;try{e=JSON.parse(t)}catch(_e){}let mm=e&&e.error&&e.error.message||t.slice(0,200);throw new Error(r.status+" "+mm)}
         const rd=r.body.getReader(),dec=new TextDecoder();let buf="",txt="",fin="",block="";
         while(true){
           const rr=await rd.read();if(rr.done)break;
-          clearTimeout(idle);idle=setTimeout(()=>ac.abort(),45000);
+          clearTimeout(idle);idle=setTimeout(()=>ac.abort(),25000);
           buf+=dec.decode(rr.value,{stream:true});
           let i;while((i=buf.indexOf("\n"))>=0){
             const ln=buf.slice(0,i).trim();buf=buf.slice(i+1);
@@ -260,36 +260,35 @@ async function askOC(c,persona,code,ch,um,imgs,status){
         }
         if(!txt.trim())throw new Error("Gemini não respondeu"+(block?": bloqueado ("+block+")":fin?": "+fin:" (resposta vazia)"));
         return {candidates:[{content:{parts:[{text:txt}]}}]};
-      }catch(e){if(e.name==="AbortError")throw new Error("503 timeout: o Gemini demorou mais de 45s sem responder");throw e}
+      }catch(e){if(e.name==="AbortError")throw new Error("503 timeout: o Gemini demorou mais de 25s sem responder");throw e}
       finally{clearTimeout(idle)}
     };
 
-    let j=null,lastE=null,order=[c.ocModel],extended=false;
+    let j=null,lastE=null;
     const busy=e=>/timeout|high demand|overload|unavailable|quota|rate|exhaust|try again|503|429|500/i.test(e.message);
     const gone=e=>/not found|not supported|404|no longer|deprecated/i.test(e.message);
-    for(let k=0;k<order.length&&!j;k++){
-      for(let n=0;n<2&&!j;n++){
-        try{j=await call(order[k]);if(k>0){c.ocModel=order[k];save()}}
-        catch(e){
+    let order=[c.ocModel];
+    try{
+      const l=await jfetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",{headers:{"x-goog-api-key":key}});
+      const ok=(l.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/","")).filter(n=>/gemini/.test(n)&&/flash/.test(n)&&!/image|tts|live|audio|thinking|exp|robotics|computer|omni|embed/.test(n)&&n!==c.ocModel);
+      const pref=["gemini-3.5-flash-lite","gemini-3-flash-preview","gemini-flash-lite-latest","gemini-3.1-flash-lite","gemini-flash-latest","gemini-3.5-flash"];
+      ok.sort((x,y)=>{const px=pref.indexOf(x),py=pref.indexOf(y);return (px<0?99:px)-(py<0?99:py)||(y>x?1:-1)});
+      order=order.concat(ok.slice(0,10));
+    }catch(_e){}
+    for(let round=0;round<3&&!j;round++){
+      for(let k=0;k<order.length&&!j;k++){
+        try{
+          if(k>0||round>0)status("🔄 Tentando "+order[k]+"...");
+          j=await call(order[k]);
+          if(order[k]!==c.ocModel){c.ocModel=order[k];save()}
+        }catch(e){
           lastE=e;
           if(!busy(e)&&!gone(e))throw e;
-          if(busy(e)&&n===0){status("⏳ Gemini ocupado, tentando de novo...");await sleep(4000);continue}
-          break;
         }
       }
-      if(!j&&!extended&&k===order.length-1){
-        extended=true;
-        try{
-          status("🔄 Procurando outro Gemini disponível...");
-          const l=await jfetch("https://generativelanguage.googleapis.com/v1beta/models?key="+encodeURIComponent(key)+"&pageSize=100");
-          const ok=(l.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/","")).filter(n=>/flash/.test(n)&&!/image|tts|live|audio|thinking|exp|robotics|computer/.test(n)&&n!==c.ocModel);
-          ok.sort((x,y)=>(/lite/.test(x)?1:0)-(/lite/.test(y)?1:0)||(y>x?1:-1));
-          ok.slice(0,5).forEach(x=>order.push(x));
-        }catch(_e){}
-      }
-      if(!j&&k<order.length-1)status("🔄 Tentando "+order[k+1]+"...");
+      if(!j&&round<2){for(let w=8;w>0;w--){status("⏳ Todos os Gemini ocupados, nova tentativa em "+w+"s...");await sleep(1000)}}
     }
-    if(!j)throw lastE;
+    if(!j)throw new Error("Todos os modelos Gemini estão ocupados no Google agora. Tente de novo em 1 minuto, ou use Pollinations/Groq. ("+(lastE&&lastE.message||"")+")");
     const cd=j.candidates&&j.candidates[0];
     if(!cd||!cd.content)throw new Error("Gemini não respondeu"+(j.promptFeedback?": "+JSON.stringify(j.promptFeedback.blockReason||""):cd&&cd.finishReason?": "+cd.finishReason:"."));
     return(cd.content.parts.map(x=>x.text||"").join("")).trim();
@@ -751,7 +750,7 @@ function editContact(id){
 $("bAdd").onclick=()=>editContact(null);
 $("bEdit").onclick=()=>editContact(S.cur);
 $("cX").onclick=()=>$("dC").close();
-const DEFM={pollinations:"openai-fast",gemini:"gemini-flash-latest",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:""};
+const DEFM={pollinations:"openai-fast",gemini:"gemini-3.5-flash-lite",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:""};
 $("cProv").onchange=()=>{const p=$("cProv").value;$("ocBox").style.display=p==="horde"?"none":"";if(p!=="horde")$("cOM").value=DEFM[p]||""};
 const ocBase=()=>"https://opencode.ai/inference"+((S.ocPlan||"payg")==="go"?"/go":"");
 const KEYOF=p=>({gemini:S.geKey,openrouter:S.orKey,groq:S.gqKey,opencode:S.ocKey,pollinations:"-"})[p];
