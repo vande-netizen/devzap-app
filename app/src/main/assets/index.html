@@ -41,6 +41,9 @@ button{cursor:pointer;border:0;background:none}
 .acts button{background:#2a3942;border-radius:16px;padding:7px 12px;font-size:13px}
 .acts button.g{background:#00a884;color:#06130f;font-weight:600}
 .sys{align-self:center;background:#182229;color:#8696a0;font-size:12.5px;padding:5px 12px;border-radius:8px}
+#menu{background:#111b21;padding:6px 8px;display:flex;gap:8px;justify-content:space-around;border-top:1px solid #222d34}
+#menu .tb{flex:1;padding:8px 6px;font-size:13px}
+#chatTop{flex-wrap:nowrap}
 #bar{background:#202c33;padding:8px 10px;display:flex;gap:8px;align-items:flex-end}
 #inp{flex:1;background:#2a3942;border:0;border-radius:20px;padding:10px 14px;resize:none;max-height:130px;height:42px;outline:none;line-height:1.35}
 #send{width:54px;height:44px;border-radius:22px;background:#00a884;font-size:15px;font-weight:600;color:#06130f;flex:none}
@@ -75,15 +78,17 @@ dialog textarea{height:90px;resize:vertical}
 <section id="main">
   <div id="empty"><div><div style="font-size:60px">💬</div><h2 style="margin:8px 0">DevZap</h2><p>Escolha uma IA para conversar.<br>Peça "crie um app de ..." e ela programa pra você.</p></div></div>
   <div id="chat">
-    <div class="top">
-      <button class="tb" id="back">‹ Voltar</button>
+    <div class="top" id="chatTop">
+      <button class="tb" id="back" style="font-size:20px;padding:6px 14px">‹</button>
       <div class="av" id="hAv"></div>
-      <div style="flex:1;min-width:0"><div id="hN" style="font-weight:600"></div><div class="stat" id="hS"></div></div>
-      <button class="tb" id="bEdit">Editar</button>
-      <button class="tb" id="bClr">Limpar</button>
-      <button class="tb" id="bCfg2">Config</button>
+      <div style="flex:1;min-width:0"><div id="hN" style="font-weight:600;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><div class="stat" id="hS" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div></div>
     </div>
     <div id="msgs"></div>
+    <div id="menu">
+      <button class="tb" id="bEdit">✏ Editar</button>
+      <button class="tb" id="bClr">🗑 Limpar</button>
+      <button class="tb" id="bCfg2">⚙ Config</button>
+    </div>
     <div id="bar">
       <textarea id="inp" rows="1" placeholder="Mensagem"></textarea>
       <button id="send">Enviar</button>
