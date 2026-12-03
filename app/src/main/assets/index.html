@@ -228,12 +228,44 @@ async function askOC(c,persona,code,ch,um,imgs,status){
   if(!key)throw new Error("Cole a chave deste provedor em Config.");
   if(!c.ocModel)throw new Error("Escolha o modelo em Editar.");
   const sys=persona+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,p==="pollinations"?6000:12000)+"\n```":"");
-  const hist=ch.slice(-8).map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,6000)}));
+  const rawh=ch.slice(-10).filter(m=>!/^⚠/.test(m.text)&&!/^(☁|📦|✅)/.test(m.text));
+  const hist0=rawh.map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,6000)}));
+  const hist=[];
+  hist0.forEach(h=>{if(hist.length&&hist[hist.length-1].role===h.role)hist[hist.length-1].text+="\n\n"+h.text;else hist.push({...h})});
+  while(hist.length&&hist[0].role!=="user")hist.shift();
+  if(!hist.length||hist[hist.length-1].role!=="user")hist.push({role:"user",text:um});
   if(p==="gemini"){
+    status("📡 Enviando para o Gemini...");
     const contents=hist.map((h,i)=>{const parts=[{text:h.text}];if(i===hist.length-1&&imgs)imgs.forEach(b=>parts.push({inline_data:{mime_type:"image/jpeg",data:b}}));return{role:h.role==="user"?"user":"model",parts}});
-    const call=m=>jfetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:8192}})});
+    const call=async m=>{
+      const ac=new AbortController();let idle=setTimeout(()=>ac.abort(),45000);
+      try{
+        const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":streamGenerateContent?alt=sse&key="+encodeURIComponent(key),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:8192}})});
+        if(!r.ok){const t=await r.text();let e=null;try{e=JSON.parse(t)}catch(_e){}let mm=e&&e.error&&e.error.message||t.slice(0,200);throw new Error(r.status+" "+mm)}
+        const rd=r.body.getReader(),dec=new TextDecoder();let buf="",txt="",fin="",block="";
+        while(true){
+          const rr=await rd.read();if(rr.done)break;
+          clearTimeout(idle);idle=setTimeout(()=>ac.abort(),45000);
+          buf+=dec.decode(rr.value,{stream:true});
+          let i;while((i=buf.indexOf("\n"))>=0){
+            const ln=buf.slice(0,i).trim();buf=buf.slice(i+1);
+            if(ln.indexOf("data:")!==0)continue;
+            try{const d=JSON.parse(ln.slice(5));const cd=d.candidates&&d.candidates[0];
+              if(d.promptFeedback&&d.promptFeedback.blockReason)block=d.promptFeedback.blockReason;
+              if(cd&&cd.content&&cd.content.parts)cd.content.parts.forEach(x=>{if(x.text&&!x.thought)txt+=x.text});
+              if(cd&&cd.finishReason)fin=cd.finishReason;
+            }catch(_e){}
+          }
+          status("✍ "+m+" respondendo... "+txt.length+" caracteres");
+        }
+        if(!txt.trim())throw new Error("Gemini não respondeu"+(block?": bloqueado ("+block+")":fin?": "+fin:" (resposta vazia)"));
+        return {candidates:[{content:{parts:[{text:txt}]}}]};
+      }catch(e){if(e.name==="AbortError")throw new Error("503 timeout: o Gemini demorou mais de 45s sem responder");throw e}
+      finally{clearTimeout(idle)}
+    };
+
     let j=null,lastE=null,order=[c.ocModel],extended=false;
-    const busy=e=>/high demand|overload|unavailable|quota|rate|exhaust|try again|503|429|500/i.test(e.message);
+    const busy=e=>/timeout|high demand|overload|unavailable|quota|rate|exhaust|try again|503|429|500/i.test(e.message);
     const gone=e=>/not found|not supported|404|no longer|deprecated/i.test(e.message);
     for(let k=0;k<order.length&&!j;k++){
       for(let n=0;n<2&&!j;n++){
