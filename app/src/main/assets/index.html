@@ -174,7 +174,7 @@ function open(id){
   
   S.cur=id;save();document.body.classList.add("inchat");
   $("empty").style.display="none";$("chat").style.display="flex";
-  const c=cur();$("hAv").textContent=c.emoji;$("hN").textContent=c.name;$("hS").textContent=c.model?(c.model==="__auto"?"🧭 automático":c.model.replace(/^.*\//,"")):"qualquer modelo";
+  const c=cur();$("hAv").textContent=c.emoji;$("hN").textContent=c.name;$("hS").textContent=(c.provider&&c.provider!=="horde")?(c.provider+" • "+c.ocModel):(c.model==="__auto"?"🧭 Horde automático":c.model?"Horde • "+c.model.replace(/^.*\//,""):"Horde • qualquer modelo");
   renderList();renderMsgs();
 }
 /* ---------- mensagens ---------- */
@@ -219,7 +219,7 @@ function lastHtml(id){
 /* ---------- IA ---------- */
 async function jfetch(url,opt){
   const r=await fetch(url,opt);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=null}
-  if(!r.ok)throw new Error((j&&(j.message||j.error))||("HTTP "+r.status));
+  if(!r.ok){let m=j&&(j.error||j.message||j.errors);if(m&&typeof m==="object")m=m.message||JSON.stringify(m);throw new Error(String(m||("HTTP "+r.status)).slice(0,300))}
   return j;
 }
 async function askOC(c,persona,code,ch,um,imgs,status){
@@ -231,8 +231,20 @@ async function askOC(c,persona,code,ch,um,imgs,status){
   const hist=ch.slice(-8).map((m,i,arr)=>({role:m.role==="user"?"user":"assistant",text:(i===arr.length-1?um:m.text.replace(/```[\s\S]*?(```|$)/g,"[código enviado]")).slice(0,6000)}));
   if(p==="gemini"){
     const contents=hist.map((h,i)=>{const parts=[{text:h.text}];if(i===hist.length-1&&imgs)imgs.forEach(b=>parts.push({inline_data:{mime_type:"image/jpeg",data:b}}));return{role:h.role==="user"?"user":"model",parts}});
-    const j=await jfetch("https://generativelanguage.googleapis.com/v1beta/models/"+c.ocModel+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:8192}})});
-    return(j.candidates[0].content.parts.map(x=>x.text||"").join("")).trim();
+    const call=m=>jfetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:8192}})});
+    let j;
+    try{j=await call(c.ocModel)}
+    catch(e){
+      if(!/not found|not supported|404|no longer|deprecated/i.test(e.message))throw e;
+      status("🔄 Modelo indisponível, procurando outro Gemini...");
+      const l=await jfetch("https://generativelanguage.googleapis.com/v1beta/models?key="+encodeURIComponent(key)+"&pageSize=100");
+      const ok=(l.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/","")).filter(n=>/flash/.test(n)&&!/image|tts|live|audio|thinking|exp/.test(n)).sort().reverse();
+      if(!ok.length)throw e;
+      c.ocModel=ok[0];save();j=await call(ok[0]);
+    }
+    const cd=j.candidates&&j.candidates[0];
+    if(!cd||!cd.content)throw new Error("Gemini não respondeu"+(j.promptFeedback?": "+JSON.stringify(j.promptFeedback.blockReason||""):cd&&cd.finishReason?": "+cd.finishReason:"."));
+    return(cd.content.parts.map(x=>x.text||"").join("")).trim();
   }
   const url=({pollinations:"https://text.pollinations.ai/openai",openrouter:"https://openrouter.ai/api/v1/chat/completions",groq:"https://api.groq.com/openai/v1/chat/completions",opencode:ocBase()+"/openai/v1/chat/completions"})[p];
   const headers={"Content-Type":"application/json"};
@@ -291,7 +303,7 @@ async function send(){
   busy=true;$("send").disabled=true;$("inp").value="";$("inp").style.height="42px";
   const id=c.id;(S.chats[id]=S.chats[id]||[]).push({role:"user",text:t+(pend?"\n"+(pend.kind==="video"?"🎬 ":"🖼 ")+pend.file.name:""),time:Date.now()});save();
   if(S.cur===id)renderMsgs();renderList();
-  const base=c.model?(c.model==="__auto"?"🧭 automático":c.model.replace(/^.*\//,"")):"qualquer modelo";
+  const base=(c.provider&&c.provider!=="horde")?(c.provider+" • "+c.ocModel):(c.model==="__auto"?"🧭 Horde automático":c.model?"Horde • "+c.model.replace(/^.*\//,""):"Horde • qualquer modelo");
   const status=x=>{if(S.cur===id)$("hS").textContent=x};
   try{
     const direct=c.provider==="gemini";window.__imgs=null;const pr=await prepare(t,pend,status,direct);
@@ -691,7 +703,7 @@ function editContact(id){
 $("bAdd").onclick=()=>editContact(null);
 $("bEdit").onclick=()=>editContact(S.cur);
 $("cX").onclick=()=>$("dC").close();
-const DEFM={pollinations:"openai-fast",gemini:"gemini-2.0-flash",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:""};
+const DEFM={pollinations:"openai-fast",gemini:"gemini-flash-latest",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:""};
 $("cProv").onchange=()=>{const p=$("cProv").value;$("ocBox").style.display=p==="horde"?"none":"";if(p!=="horde")$("cOM").value=DEFM[p]||""};
 const ocBase=()=>"https://opencode.ai/inference"+((S.ocPlan||"payg")==="go"?"/go":"");
 const KEYOF=p=>({gemini:S.geKey,openrouter:S.orKey,groq:S.gqKey,opencode:S.ocKey,pollinations:"-"})[p];
