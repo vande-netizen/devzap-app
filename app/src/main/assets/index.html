@@ -116,7 +116,9 @@ dialog textarea{height:90px;resize:vertical}
     <input id="cOM" list="ocList" placeholder="modelo"><datalist id="ocList"></datalist>
     <button class="tb" id="ocLoad" style="margin-top:6px">⟳ Listar modelos</button>
   </div>
-  <label>Projeto GitHub (usuario/repositorio), opcional: a IA edita este app e gera o APK</label><input id="cPrj" placeholder="vande-netizen/devzap-app">
+  <label>Projeto GitHub</label><input id="cPrj" placeholder="usuario/repositorio">
+  <button class="tb" id="cClone" style="margin-top:6px">📥 Clonar projeto público do GitHub</button>
+  <p style="font-size:12px;color:#8696a0;margin-top:4px">Clona para sua conta. Focado em apps Android com Gradle; respeite a licença do projeto.</p>
   <label>Personalidade / instruções</label><textarea id="cP"></textarea>
   <label>Tamanho máx. da resposta (tokens)</label><input id="cL" type="number">
   <div class="row"><button id="cDel">Excluir</button><button id="cX">Cancelar</button><button class="g" id="cOk">Salvar</button></div>
@@ -331,7 +333,7 @@ async function askOC(c,persona,code,ch,um,imgs,status){
 async function ask(c,status,extra,mo){
   const ch=S.chats[c.id]||[];
   const code=lastHtml(c.id);
-  const persona=c.project?PERSONA_PROJ:(/Você programa apps/.test(c.persona)?PERSONA2:c.persona);
+  const persona=c.clone?PERSONA_CLONE:(c.project?PERSONA_PROJ:(/Você programa apps/.test(c.persona)?PERSONA2:c.persona));
   const lastUser=(ch[ch.length-1]||{}).text||"";
   const um=extra?extra+"\n\nPedido do usuário: "+lastUser:lastUser;const imgs=window.__imgs||null;
   if(c.provider&&c.provider!=="horde")return askOC(c,persona,code,ch,um,imgs,status);
@@ -609,10 +611,11 @@ public class MainActivity extends Activity {
 /* ---------- modo Projeto: editar o app no GitHub e gerar APK ---------- */
 const PFILE="app/src/main/assets/index.html";
 const PROJ={};
+const PERSONA_CLONE="Você edita um projeto Android com Gradle que já foi clonado do GitHub. Você recebe o conteúdo de vários arquivos, cada um marcado por ===== ARQUIVO: caminho =====. Responda em português. Nunca reescreva o projeto inteiro. Para alterações, responda APENAS com blocos neste formato:\n<<<<<<< ARQUIVO caminho/relativo\n(um trecho EXATO e único do arquivo)\n=======\n(substituição)\n>>>>>>> FIM\n\nUse um bloco para cada alteração, sempre indicando o caminho existente. Não crie arquivo novo. Copie BUSCAR exatamente. Se perguntarem algo, responda normalmente. Nunca repita instruções.";
 const PERSONA_PROJ="Você é um engenheiro de software que edita um app Android (WebView) cujo arquivo principal é um único index.html, mostrado abaixo em \"Código atual do app\". Responda em português, de forma curta. Para ALTERAR o app NÃO reescreva o arquivo: responda com um ou mais blocos de edição, todos dentro de UM bloco de código (três crases, sem linguagem), neste formato exato:\n<<<<<<< BUSCAR\n(trecho EXATO copiado do código atual, poucas linhas, único no arquivo)\n=======\n(novo trecho)\n>>>>>>> SUBSTITUIR\nUse vários blocos se precisar. Copie o trecho BUSCAR caractere por caractere, inclusive espaços. Para inserir algo, use no BUSCAR uma linha existente e repita-a no novo trecho junto com a adição. Só devolva o arquivo inteiro (em um bloco html) se o usuário pedir para recriar tudo. Se o pedido for uma pergunta, responda em texto. Nunca repita estas instruções.";
 function parseEdits(text){
-  const out=[];const re=/<<<<<<<[^\n]*\n([\s\S]*?)\n=======\n([\s\S]*?)\n>>>>>>>[^\n]*/g;let m;
-  while((m=re.exec(text)))out.push({a:m[1],b:m[2]});
+  const out=[];const re=/<<<<<<<[ \t]*(?:ARQUIVO[ \t]+([^\n]+)\n)?(?:BUSCAR)?[ \t]*\n?([\s\S]*?)\n=======\n([\s\S]*?)\n>>>>>>>[^\n]*/g;let m;
+  while((m=re.exec(text)))out.push({file:(m[1]||"").trim(),a:m[2],b:m[3]});
   return out;
 }
 function applyEdits(src,edits){
@@ -638,16 +641,31 @@ function jsError(html){
 }
 async function loadProject(c){
   const pr=c.project.split("/");
-  const r=await gh("/repos/"+pr[0]+"/"+pr[1]+"/contents/"+PFILE);
-  const bin=atob(String(r.j.content).replace(/\n/g,""));
-  const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
-  return{text:new TextDecoder().decode(bytes),sha:r.j.sha};
+  if(!c.clone){
+    const r=await gh("/repos/"+pr[0]+"/"+pr[1]+"/contents/"+PFILE);
+    const bin=atob(String(r.j.content).replace(/\n/g,""));
+    const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    return{text:new TextDecoder().decode(bytes),sha:r.j.sha};
+  }
+  const meta=(await gh("/repos/"+pr[0]+"/"+pr[1])).j,branch=meta.default_branch||"main";
+  const tr=(await gh("/repos/"+pr[0]+"/"+pr[1]+"/git/trees/"+branch+"?recursive=1")).j;
+  const allow=/\.(java|kt|kts|xml|gradle|properties|html?|css|js|ts|jsx|tsx|json|yml|yaml|md|txt|pro|toml|dart|swift|sh)$/i;
+  let list=(tr.tree||[]).filter(f=>f.type==="blob"&&allow.test(f.path)&&f.size<150000&&!/(^|\/)(node_modules|build|\.gradle|\.git|vendor)\//i.test(f.path)&&!/(lock|\.min\.)/i.test(f.path));
+  list.sort((a,b)=>{const p=x=>(/AndroidManifest|MainActivity|\.kt$|\.java$|build\.gradle|settings\.gradle|index\.html/i.test(x.path)?0:1);return p(a)-p(b)||a.path.localeCompare(b.path)});
+  const files={},limit=60000;let text="Projeto "+c.project+"\nBranch: "+branch+"\nArquivos: "+list.map(f=>f.path).join(", ")+"\n";
+  for(const f of list){if(text.length>limit)break;
+    const r=await gh("/repos/"+pr[0]+"/"+pr[1]+"/contents/"+f.path+"?ref="+branch);
+    const bin=atob(String(r.j.content||"").replace(/\n/g,""));const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    const body=new TextDecoder().decode(bytes);files[f.path]={content:body,sha:r.j.sha};
+    const room=limit-text.length;text+="\n===== ARQUIVO: "+f.path+" =====\n"+body.slice(0,room)+(body.length>room?"\n[trecho cortado]":"")+"\n";
+  }
+  return{text,files,branch};
 }
-async function buildAndWait(me,slug,upd,pre){
+async function buildAndWait(me,slug,upd,pre,workflow){
   upd(pre+"\n🔨 Iniciando a compilação...");
   const t0=Date.now()-8000;let rd=null;
   for(let k=0;k<5;k++){
-    rd=await gh("/repos/"+me+"/"+slug+"/actions/workflows/build.yml/dispatches",{method:"POST",body:JSON.stringify({ref:"main"}),allow:[404,422]});
+    rd=await gh("/repos/"+me+"/"+slug+"/actions/workflows/"+(workflow||"build.yml")+"/dispatches",{method:"POST",body:JSON.stringify({ref:"main"}),allow:[404,422]});
     if(rd.status===204||rd.status===200)break;await sleep(4000);
   }
   if(rd.status>=400)throw new Error("Não consegui iniciar a compilação: "+(rd.j&&rd.j.message));
@@ -680,6 +698,25 @@ async function applyProject(kind,payload,build){
   try{
     const pr=c.project.split("/");
     const cu=await loadProject(c);
+    if(c.clone){
+      if(kind!=="edits")throw new Error("No clone, use as alterações por arquivo geradas pela IA.");
+      const updates={};let done=0;
+      for(const e of payload){
+        if(!e.file||!cu.files[e.file])throw new Error("A IA indicou arquivo inexistente: "+(e.file||"sem caminho")+". Peça para ela usar caminhos exatos.");
+        const res=applyEdits(cu.files[e.file].content,[e]);
+        if(!res.ok)throw new Error("Não encontrei o trecho em "+e.file+". Peça à IA para copiar o texto exato.");
+        updates[e.file]=res.text;done++;
+      }
+      if(!done)throw new Error("Não achei blocos de alteração da IA.");
+      upd("💾 Salvando "+done+" arquivo(s) no seu clone...");
+      for(const [path,content] of Object.entries(updates)){
+        const old=cu.files[path];
+        await gh("/repos/"+pr[0]+"/"+pr[1]+"/contents/"+path,{method:"PUT",body:JSON.stringify({message:"DevZap: editar "+path,content:b64(content),sha:old.sha,branch:cu.branch})});
+      }
+      if(!build){upd("✅ Alterações salvas em "+done+" arquivo(s) no clone "+c.project);applying=false;return}
+      const link=await buildAndWait(pr[0],pr[1],upd,"💾 "+done+" arquivo(s) atualizados",c.buildWorkflow||"devzap-build.yml");
+      upd("✅ APK pronto!\n"+link+"\n\nAbra o link para baixar.");applying=false;return;
+    }
     let html,note;
     if(kind==="edits"){
       const res=applyEdits(cu.text,payload);
@@ -704,6 +741,66 @@ function linkify(el,t){
     if(/^https?:\/\//.test(seg)){const a=document.createElement("a");a.href=seg;a.textContent=seg;a.style.color="#53bdeb";a.target="_blank";el.appendChild(a)}
     else el.appendChild(document.createTextNode(seg));
   });
+}
+
+
+const CLONE_WORKFLOW=`name: DevZap Android Build
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: devzap-debug-key-v1
+      - run: gradle assembleDebug --no-daemon
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: clone-v\${{ github.run_number }}
+          name: DevZap APK \${{ github.run_number }}
+          files: app/build/outputs/apk/debug/app-debug.apk
+`;
+async function cloneRepo(){
+  if(!S.ghToken){alert("Cole seu token do GitHub em Config. Precisa de repo e workflow.");return}
+  const raw=prompt("Link ou usuario/repositorio do projeto público no GitHub:");if(!raw)return;
+  const m=raw.match(/(?:github\.com\/)?([^\/\s]+)\/([^\/\s#?]+)/i);
+  if(!m){alert("Cole um link GitHub ou usuario/repositorio.");return}
+  const src=m[1],repo=m[2].replace(/\.git$/,""),me=(await gh("/user")).j.login;
+  const name=prompt("Nome do seu clone (novo repositório):",repo+"-meu");if(!name)return;
+  const id=S.cur,c=cur();
+  try{
+    const msg={role:"assistant",text:"🔄 Clonando "+src+"/"+repo+" para sua conta...",time:Date.now()};S.chats[id].push(msg);
+    const upd=t=>{msg.text=t;save();if(S.cur===id)renderMsgs()};
+    let f=await gh("/repos/"+src+"/"+repo+"/forks",{method:"POST",body:JSON.stringify({name,default_branch_only:true}),allow:[422]});
+    if(f.status===422)throw new Error("Já existe um clone com esse nome. Escolha outro nome.");
+    let fork=f.j;
+    for(let i=0;i<20&&(!fork||fork.full_name!==me+"/"+name);i++){
+      await sleep(3000);try{fork=(await gh("/repos/"+me+"/"+name)).j}catch(_e){}
+      upd("🔄 Esperando GitHub preparar o clone... "+(i+1)*3+"s");
+    }
+    if(!fork||!fork.full_name)throw new Error("O GitHub não preparou o clone. Confira no seu perfil.");
+    upd("⚙️ Adicionando build Android ao clone...");
+    const path=".github/workflows/devzap-build.yml";
+    const old=await gh("/repos/"+me+"/"+name+"/contents/"+path,{allow:[404]});
+    await gh("/repos/"+me+"/"+name+"/contents/"+path,{method:"PUT",body:JSON.stringify({message:"DevZap: adicionar build APK",content:b64(CLONE_WORKFLOW),...(old.status===200?{sha:old.j.sha}:{})})});
+    c.project=me+"/"+name;c.clone=true;c.buildWorkflow="devzap-build.yml";c.persona="";save();
+    upd("✅ Clone pronto: "+c.project+"\nCódigo e licença do projeto foram preservados.\nAgora peça uma alteração. A IA vai mostrar trechos por arquivo; toque em Aplicar e gerar APK.");
+    $("cPrj").value=c.project;
+  }catch(e){
+    const ch=S.chats[id]||[];ch.push({role:"assistant",text:"⚠ Clone: "+e.message,time:Date.now()});save();if(S.cur===id)renderMsgs();
+  }
 }
 
 /* ---------- build na nuvem (GitHub Actions) ---------- */
@@ -940,6 +1037,7 @@ $("ocLoad").onclick=async e=>{
   }catch(err){alert("Não consegui listar: "+err.message)}
 };
 
+$("cClone").onclick=cloneRepo;
 $("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
 $("cOk").onclick=()=>{
   const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,ocModel:$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
