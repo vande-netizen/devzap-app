@@ -1,4 +1,13 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+dependencyResolutionManagement {
+    repositories { google(); mavenCentral() }
+    versionCatalogs {
+        create("libs") {
+            from(files("llama.cpp/examples/llama.android/gradle/libs.versions.toml"))
+        }
+    }
+}
 rootProject.name = "DevZap"
 include ':app'
+include ':lib'
+project(':lib').projectDir = new File(settingsDir, 'llama.cpp/examples/llama.android/lib')

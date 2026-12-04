@@ -1,14 +1,18 @@
-plugins { id 'com.android.application' }
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.jetbrains.kotlin.android)
+}
 def runNum = Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
 android {
     namespace 'com.devzap.app'
-    compileSdk 34
+    compileSdk 36
     defaultConfig {
         applicationId 'com.devzap.app'
-        minSdk 21
+        minSdk 26
         targetSdk 34
         versionCode = runNum
         versionName = '1.0'
+        ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {
         devzap {
@@ -24,8 +28,17 @@ android {
             signingConfig = signingConfigs.devzap
         }
     }
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlin { jvmToolchain(17) }
+}
+dependencies {
+    implementation project(':lib')
+    implementation libs.androidx.core.ktx
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
 }

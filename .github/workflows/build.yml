@@ -5,20 +5,31 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+      - name: Baixar llama.cpp
+        run: |
+          git clone https://github.com/ggml-org/llama.cpp.git
+          cd llama.cpp
+          git checkout a4e5552dbbb8128d5a3335b7dafba40a45a24eac
+          sed -i 's/listOf("arm64-v8a", "x86_64")/listOf("arm64-v8a")/' examples/llama.android/lib/build.gradle.kts
+      - name: Android SDK e NDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.13113456" "cmake;3.31.6" "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
+          gradle-version: 8.14.3
       - name: Chave fixa
         env:
           KS: ${{ secrets.KEYSTORE_B64 }}
         run: echo "$KS" | base64 -d > devzap.p12
-      - run: gradle assembleDebug --no-daemon
+      - run: gradle assembleDebug --no-daemon --stacktrace
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
