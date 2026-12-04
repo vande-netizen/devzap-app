@@ -110,6 +110,13 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
+    public void pickPhoto() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        try { startActivityForResult(i, 4); } catch (Exception e) { llm.onPickedPhoto(null); }
+    }
+
     public void pickLora() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -136,6 +143,8 @@ public class MainActivity extends Activity {
             llm.onPicked(res == RESULT_OK && d != null ? d.getData() : null);
         } else if (rc == 3) {
             llm.onPickedLora(res == RESULT_OK && d != null ? d.getData() : null);
+        } else if (rc == 4) {
+            llm.onPickedPhoto(res == RESULT_OK && d != null ? d.getData() : null);
         } else super.onActivityResult(rc, res, d);
     }
 
@@ -152,3 +161,4 @@ public class MainActivity extends Activity {
             });
     }
 }
+
