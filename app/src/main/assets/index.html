@@ -110,9 +110,14 @@ dialog textarea{height:90px;resize:vertical}
     <option value="gemini">Google Gemini (grátis, vê imagens)</option>
     <option value="openrouter">OpenRouter (modelos :free)</option>
     <option value="groq">Groq (grátis, rápido)</option>
-    <option value="local">Local no celular (Ollama / llama.cpp)</option>
+    <option value="native">Modelo no celular (offline, dentro do app)</option>
+    <option value="local">Servidor local (Ollama / llama.cpp)</option>
     <option value="opencode">OpenCode (pago)</option></select>
   <div id="lBox" style="display:none"><label>Endereço do servidor local</label><input id="cUrl" placeholder="http://127.0.0.1:11434/v1"><p style="font-size:12px;color:#8696a0;margin-top:4px">Ollama: porta 11434. llama.cpp (llama-server): porta 8080, use http://127.0.0.1:8080/v1</p></div>
+  <div id="nBox" style="display:none"><label>Modelo no celular (arquivo .gguf)</label><select id="cNM"></select>
+    <p style="margin-top:6px"><button class="tb" id="nAdd">➕ Adicionar modelo (.gguf)</button> <button class="tb" id="nDel">🗑 Remover</button></p>
+    <p id="nStat" style="font-size:12px;color:#ffd27a"></p>
+    <p style="font-size:12px;color:#8696a0">Roda dentro do app, sem internet e sem servidor. Precisa de Android 13+ e processador de 64 bits. Escolha um arquivo .gguf do seu celular (o mesmo que você usa no Layla serve).</p></div>
   <div id="ocBox" style="display:none">
     <label>Modelo desta IA</label>
     <input id="cOM" list="ocList" placeholder="modelo"><datalist id="ocList"></datalist>
@@ -338,6 +343,7 @@ async function ask(c,status,extra,mo){
   const persona=c.clone?PERSONA_CLONE:(c.project?PERSONA_PROJ:(/Você programa apps/.test(c.persona)?PERSONA2:c.persona));
   const lastUser=(ch[ch.length-1]||{}).text||"";
   const um=extra?extra+"\n\nPedido do usuário: "+lastUser:lastUser;const imgs=window.__imgs||null;
+  if(c.provider==="native")return askNative(c,persona,code,ch,um,status);
   if(c.provider&&c.provider!=="horde")return askOC(c,persona,code,ch,um,imgs,status);
   let prompt=persona.slice(0,2500)+"\n\n";
   if(code)prompt+="Código atual do app:\n```html\n"+code.slice(0,extra?3000:5000)+"\n```\n\n";
@@ -608,6 +614,40 @@ public class MainActivity extends Activity {
   if(cloud){delete files["README.txt"];cloudBuild(files,name);return}
   dl(zip(files),name.replace(/\s+/g,"_")+"_projeto_android.zip");
   const ch=S.chats[S.cur];ch.push({role:"assistant",text:"📦 Projeto Android gerado: "+name+"_projeto_android.zip\n\nAbra no Android Studio e use Build > Build APK(s). As instruções estão no README.txt dentro do zip.",time:Date.now()});save();renderMsgs();
+}
+
+
+/* ---------- modelo local dentro do app (llama.cpp) ---------- */
+const NATIVE_RUN={};
+window.__llmTok=(id,t)=>{const r=NATIVE_RUN[id];if(r)r.tok(t)};
+window.__llmSt=(id,t)=>{const r=NATIVE_RUN[id];if(r)r.st(t)};
+window.__llmDone=id=>{const r=NATIVE_RUN[id];if(r){delete NATIVE_RUN[id];r.done()}};
+window.__llmErr=(id,m)=>{const r=NATIVE_RUN[id];if(r){delete NATIVE_RUN[id];r.err(m)}};
+window.__llmProg=p=>{const e=$("nStat");if(e)e.textContent="⏳ Copiando modelo para o app... "+p+"% (não feche)"};
+window.__llmPicked=(n,e)=>{const el=$("nStat");if(e){el.textContent="⚠ "+e;return}el.textContent="✅ "+n+" adicionado";refreshNative(n)};
+function refreshNative(sel){
+  const s=$("cNM");s.innerHTML="";const B=window.DevZapLLM;
+  if(!B){$("nStat").textContent="Disponível só no app instalado (APK), não no navegador.";s.add(new Option("(indisponível)",""));return}
+  $("nStat").textContent=B.supported()?"":"⚠ Este aparelho não suporta (precisa de Android 13+ e processador arm64).";
+  let l=[];try{l=JSON.parse(B.models())}catch(_e){}
+  l.forEach(m=>s.add(new Option(m.name+" ("+(m.size/1e9).toFixed(1)+" GB)",m.name)));
+  if(!l.length)s.add(new Option("(nenhum modelo adicionado)",""));
+  if(sel)s.value=sel;
+}
+$("nAdd").onclick=e=>{e.preventDefault();if(window.DevZapLLM)window.DevZapLLM.pickModel()};
+$("nDel").onclick=e=>{e.preventDefault();const n=$("cNM").value;if(n&&confirm("Remover "+n+" do app?")){window.DevZapLLM.deleteModel(n);refreshNative("")}};
+async function askNative(c,persona,code,ch,um,status){
+  if(!window.DevZapLLM)throw new Error("O modelo no celular só funciona no app instalado (APK), não no navegador.");
+  if(!c.ocModel)throw new Error("Adicione e escolha um modelo .gguf em Editar.");
+  const sys=persona.slice(0,3000)+(code?"\n\nCódigo atual do app:\n```html\n"+code.slice(0,9000)+"\n```":"");
+  const prev=ch.slice(0,-1).filter(m=>!/^(⚠|☁|📦|✅|💾|🔄|🧭)/.test(m.text)).slice(-4);
+  const hist=prev.map(m=>(m.role==="user"?"Usuário: ":"Assistente: ")+m.text.replace(/```[\s\S]*?(```|$)/g,"[código]").slice(0,600)).join("\n");
+  const user=(hist?"Conversa até agora:\n"+hist+"\n\n":"")+um.slice(0,12000);
+  const id="n"+Date.now();let out="";
+  return new Promise((ok,no)=>{
+    NATIVE_RUN[id]={tok:t=>{out+=t;status("✍ "+out.length+" caracteres (modelo local)")},st:t=>status("📱 "+t),done:()=>ok(out.trim()||"(sem resposta)"),err:m=>no(new Error(m))};
+    window.DevZapLLM.generate(id,c.ocModel,sys,user,Math.max(+c.len||1024,1024));
+  });
 }
 
 /* ---------- modo Projeto: editar o app no GitHub e gerar APK ---------- */
@@ -1013,15 +1053,15 @@ function editContact(id){
   editId=id;const c=id?S.contacts.find(x=>x.id===id):{emoji:"🤖",name:"",model:"",len:1200,persona:CODE_RULES};
   $("dCt").textContent=id?"Editar contato":"Novo contato IA";
   $("cE").value=c.emoji;$("cPrj").value=c.project||"";$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
-  fillModels(c.model);$("cProv").value=c.provider||"horde";$("cUrl").value=c.localUrl||"";$("lBox").style.display=$("cProv").value==="local"?"":"none";$("cOM").value=c.ocModel||"";$("ocBox").style.display=$("cProv").value==="opencode"?"":"none";$("dC").showModal();
+  fillModels(c.model);$("cProv").value=c.provider||"horde";$("cUrl").value=c.localUrl||"";$("lBox").style.display=$("cProv").value==="local"?"":"none";$("cOM").value=c.ocModel||"";$("ocBox").style.display=($("cProv").value==="horde"||$("cProv").value==="native")?"none":"";$("nBox").style.display=$("cProv").value==="native"?"":"none";if($("cProv").value==="native")refreshNative(c.ocModel);$("dC").showModal();
 }
 $("bAdd").onclick=()=>editContact(null);
 $("bEdit").onclick=()=>editContact(S.cur);
 $("cX").onclick=()=>$("dC").close();
-const DEFM={pollinations:"openai-fast",gemini:"gemini-3.5-flash-lite",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:"",local:""};
-$("cProv").onchange=()=>{const p=$("cProv").value;$("ocBox").style.display=p==="horde"?"none":"";$("lBox").style.display=p==="local"?"":"none";if(p==="local"&&!$("cUrl").value)$("cUrl").value="http://127.0.0.1:11434/v1";if(p!=="horde")$("cOM").value=DEFM[p]||""};
+const DEFM={pollinations:"openai-fast",gemini:"gemini-3.5-flash-lite",openrouter:"google/gemma-4-31b-it:free",groq:"llama-3.3-70b-versatile",opencode:"",local:"",native:""};
+$("cProv").onchange=()=>{const p=$("cProv").value;$("ocBox").style.display=(p==="horde"||p==="native")?"none":"";$("nBox").style.display=p==="native"?"":"none";if(p==="native")refreshNative("");$("lBox").style.display=p==="local"?"":"none";if(p==="local"&&!$("cUrl").value)$("cUrl").value="http://127.0.0.1:11434/v1";if(p!=="horde"&&p!=="native")$("cOM").value=DEFM[p]||""};
 const ocBase=()=>"https://opencode.ai/inference"+((S.ocPlan||"payg")==="go"?"/go":"");
-const KEYOF=p=>({gemini:S.geKey,openrouter:S.orKey,groq:S.gqKey,opencode:S.ocKey,pollinations:"-",local:"-"})[p];
+const KEYOF=p=>({gemini:S.geKey,openrouter:S.orKey,groq:S.gqKey,opencode:S.ocKey,pollinations:"-",local:"-",native:"-"})[p];
 $("ocLoad").onclick=async e=>{
   e.preventDefault();const p=$("cProv").value;
   if(!KEYOF(p)){alert("Cole a chave deste provedor em Config primeiro.");return}
@@ -1044,7 +1084,7 @@ $("ocLoad").onclick=async e=>{
 $("cClone").onclick=cloneRepo;
 $("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
 $("cOk").onclick=()=>{
-  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,localUrl:$("cUrl").value.trim(),ocModel:$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
+  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,localUrl:$("cUrl").value.trim(),ocModel:$("cProv").value==="native"?($("cNM").value||""):$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
   if(editId)Object.assign(S.contacts.find(x=>x.id===editId),o);
   else{const id="c"+Date.now();S.contacts.push({id,...o});editId=id}
   save();$("dC").close();renderList();open(editId);
