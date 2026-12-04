@@ -19,6 +19,7 @@ import android.widget.EditText;
 public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> fileCb;
+    private LlmBridge llm;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -32,6 +33,8 @@ public class MainActivity extends Activity {
         s.setAllowUniversalAccessFromFileURLs(true);
         s.setMediaPlaybackRequiresUserGesture(false);
 
+        llm = new LlmBridge(this, web);
+        web.addJavascriptInterface(llm, "DevZapLLM");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, String url) {
@@ -107,6 +110,14 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
+    public void pickModel() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, 2); }
+        catch (Exception e) { llm.onPicked(null); }
+    }
+
     @Override
     protected void onActivityResult(int rc, int res, Intent d) {
         if (rc == 1 && fileCb != null) {
@@ -114,6 +125,8 @@ public class MainActivity extends Activity {
             if (res == RESULT_OK && d != null && d.getData() != null) r = new Uri[]{d.getData()};
             fileCb.onReceiveValue(r);
             fileCb = null;
+        } else if (rc == 2) {
+            llm.onPicked(res == RESULT_OK && d != null ? d.getData() : null);
         } else super.onActivityResult(rc, res, d);
     }
 
