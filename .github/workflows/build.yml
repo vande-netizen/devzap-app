@@ -18,6 +18,11 @@ jobs:
           cd llama.cpp
           git checkout a4e5552dbbb8128d5a3335b7dafba40a45a24eac
           sed -i 's/listOf("arm64-v8a", "x86_64")/listOf("arm64-v8a")/' examples/llama.android/lib/build.gradle.kts
+      - name: Instalar LoRA e sampling no motor nativo
+        run: |
+          cp native-src/InferenceEngine.kt llama.cpp/examples/llama.android/lib/src/main/java/com/arm/aichat/InferenceEngine.kt
+          cp native-src/InferenceEngineImpl.kt llama.cpp/examples/llama.android/lib/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt
+          cp native-src/ai_chat.cpp llama.cpp/examples/llama.android/lib/src/main/cpp/ai_chat.cpp
       - name: Android SDK e NDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
