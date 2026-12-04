@@ -2,6 +2,11 @@ package com.devzap.app
 
 import android.net.Uri
 import android.os.Build
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -26,6 +31,8 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
         get() = File(act.filesDir, "models").also { it.mkdirs() }
     private val loraDir: File
         get() = File(act.filesDir, "loras").also { it.mkdirs() }
+    private val photoDir: File
+        get() = File(act.filesDir, "character_photos").also { it.mkdirs() }
 
     private fun js(code: String) {
         act.runOnUiThread { web.evaluateJavascript(code, null) }
@@ -57,6 +64,36 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
     }
     @JavascriptInterface fun pickLora() { act.runOnUiThread { act.pickLora() } }
     @JavascriptInterface fun deleteLora(name: String): Boolean = File(loraDir,File(name).name).delete()
+
+    @JavascriptInterface fun pickPhoto() { act.runOnUiThread { act.pickPhoto() } }
+    @JavascriptInterface fun photoData(name: String): String {
+        val f=File(photoDir,File(name).name)
+        if(!f.isFile || f.length()>3_000_000L) return ""
+        return try { Base64.encodeToString(f.readBytes(),Base64.NO_WRAP) } catch (_:Throwable) { "" }
+    }
+    @JavascriptInterface fun deletePhoto(name: String): Boolean = File(photoDir,File(name).name).delete()
+
+    fun onPickedPhoto(uri: Uri?) {
+        if(uri==null){js("window.__rolePhotoPicked(null,'Nenhuma imagem selecionada')");return}
+        scope.launch {
+            var dest:File?=null
+            try {
+                val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                act.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it,null,opts) }
+                if(opts.outWidth<=0 || opts.outHeight<=0) throw Exception("Não consegui ler esta imagem.")
+                var sample=1
+                while(opts.outWidth/sample>1400 || opts.outHeight/sample>1400) sample*=2
+                val bitmap=BitmapFactory.Options().apply { inSampleSize=sample }.let { op -> act.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it,null,op) } } ?: throw Exception("Imagem inválida.")
+                val maxSide=1000
+                val scaled=if(bitmap.width>maxSide||bitmap.height>maxSide){val f=minOf(maxSide.toFloat()/bitmap.width,maxSide.toFloat()/bitmap.height);Bitmap.createScaledBitmap(bitmap,(bitmap.width*f).toInt().coerceAtLeast(1),(bitmap.height*f).toInt().coerceAtLeast(1),true)}else bitmap
+                val bytes=ByteArrayOutputStream().use { out -> scaled.compress(Bitmap.CompressFormat.JPEG,82,out);out.toByteArray() }
+                if(scaled!==bitmap)scaled.recycle();bitmap.recycle()
+                val id="photo_"+UUID.randomUUID().toString().replace("-","")+".jpg"
+                dest=File(photoDir,id);dest!!.writeBytes(bytes)
+                js("window.__rolePhotoPicked(${q(id)},null)")
+            }catch(t:Throwable){dest?.delete();js("window.__rolePhotoPicked(null,${q(t.message?:"Erro ao importar imagem")})")}
+        }
+    }
 
     @JavascriptInterface
     fun pickModel() {
@@ -179,3 +216,4 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
         }
     }
 }
+
