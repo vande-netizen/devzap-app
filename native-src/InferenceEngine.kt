@@ -20,8 +20,6 @@ interface InferenceEngine {
      */
     suspend fun loadLoraAdapter(path: String, scale: Float)
 
-    suspend fun clearLoraAdapter()
-
     suspend fun setTemperature(temp: Float)
 
     suspend fun loadModel(pathToModel: String)
@@ -93,4 +91,3 @@ val State.isModelLoaded: Boolean
         this is State.Generating
 
 class UnsupportedArchitectureException : Exception()
-
