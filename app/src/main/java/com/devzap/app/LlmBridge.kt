@@ -1,0 +1,146 @@
+package com.devzap.app
+
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import com.arm.aichat.AiChat
+import com.arm.aichat.InferenceEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+class LlmBridge(private val act: MainActivity, private val web: WebView) {
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var job: Job? = null
+    private val dir: File
+        get() = File(act.filesDir, "models").also { it.mkdirs() }
+
+    private fun js(code: String) {
+        act.runOnUiThread { web.evaluateJavascript(code, null) }
+    }
+
+    private fun q(s: String?): String = JSONObject.quote(s ?: "")
+
+    @JavascriptInterface
+    fun supported(): Boolean =
+        Build.VERSION.SDK_INT >= 33 && Build.SUPPORTED_ABIS.contains("arm64-v8a")
+
+    @JavascriptInterface
+    fun models(): String {
+        val arr = JSONArray()
+        (dir.listFiles() ?: emptyArray()).filter { it.isFile && it.name.endsWith(".gguf") }
+            .sortedBy { it.name }.forEach {
+                arr.put(JSONObject().put("name", it.name).put("size", it.length()))
+            }
+        return arr.toString()
+    }
+
+    @JavascriptInterface
+    fun pickModel() {
+        act.runOnUiThread { act.pickModel() }
+    }
+
+    @JavascriptInterface
+    fun deleteModel(name: String): Boolean = File(dir, File(name).name).delete()
+
+    @JavascriptInterface
+    fun stop() {
+        job?.cancel()
+    }
+
+    fun onPicked(uri: Uri?) {
+        if (uri == null) {
+            js("window.__llmPicked(null,'cancelado')")
+            return
+        }
+        scope.launch {
+            var dest: File? = null
+            try {
+                var name = "modelo.gguf"
+                var total = 0L
+                act.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val si = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (ni >= 0) name = c.getString(ni) ?: name
+                        if (si >= 0) total = c.getLong(si)
+                    }
+                }
+                name = File(name).name
+                if (!name.endsWith(".gguf")) name += ".gguf"
+                dest = File(dir, name)
+                var last = -1
+                act.contentResolver.openInputStream(uri)!!.use { input ->
+                    dest!!.outputStream().use { out ->
+                        val buf = ByteArray(1 shl 20)
+                        var done = 0L
+                        var first = true
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            if (first) {
+                                first = false
+                                if (n < 4 || String(buf, 0, 4, Charsets.ISO_8859_1) != "GGUF")
+                                    throw Exception("Esse arquivo não é um modelo .gguf válido.")
+                            }
+                            out.write(buf, 0, n)
+                            done += n
+                            if (total > 0) {
+                                val p = (done * 100 / total).toInt()
+                                if (p != last) { last = p; js("window.__llmProg($p)") }
+                            }
+                        }
+                    }
+                }
+                js("window.__llmPicked(${q(name)},null)")
+            } catch (t: Throwable) {
+                dest?.delete()
+                js("window.__llmPicked(null,${q(t.message ?: t.toString())})")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun generate(id: String, model: String, system: String, user: String, maxTokens: Int) {
+        job?.cancel()
+        job = scope.launch {
+            try {
+                if (!supported()) throw Exception("Precisa de Android 13+ e processador arm64.")
+                val f = File(dir, File(model).name)
+                if (!f.exists()) throw Exception("Modelo não encontrado. Adicione o .gguf em Editar.")
+                js("window.__llmSt(${q(id)},'Carregando o modelo...')")
+                val e = AiChat.getInferenceEngine(act)
+                withTimeout(90000) {
+                    e.state.first {
+                        it is InferenceEngine.State.Initialized ||
+                            it is InferenceEngine.State.ModelReady ||
+                            it is InferenceEngine.State.Error
+                    }
+                }
+                if (e.state.value !is InferenceEngine.State.Initialized) e.cleanUp()
+                e.loadModel(f.absolutePath)
+                e.setSystemPrompt(if (system.isBlank()) "Você é um assistente." else system)
+                js("window.__llmSt(${q(id)},'Gerando resposta...')")
+                e.sendUserPrompt(user, maxTokens).collect { tok ->
+                    js("window.__llmTok(${q(id)},${q(tok)})")
+                }
+                js("window.__llmDone(${q(id)})")
+            } catch (c: CancellationException) {
+                js("window.__llmDone(${q(id)})")
+                throw c
+            } catch (t: Throwable) {
+                js("window.__llmErr(${q(id)},${q(t.message ?: t.toString())})")
+            }
+        }
+    }
+}
