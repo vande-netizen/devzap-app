@@ -237,7 +237,7 @@ function parts(text){
 function bubble(m){
   const b=document.createElement("div");b.className="b "+(m.role==="user"?"u":"a");
   parts(m.text).forEach(p=>{
-    if(p.t==="text"){if(!p.v.trim())return;const d=document.createElement("div");d.className="t";linkify(d,p.v.trim());b.appendChild(d)}
+    if(p.t==="text"){if(!p.v.trim())return;const d=document.createElement("div");d.className="t";renderFormatted(d,p.v.trim());b.appendChild(d)}
     else{
       const edits=/<<<<<<<[^\n]*\n[\s\S]*?\n=======\n[\s\S]*?\n>>>>>>>/.test(p.v)?parseEdits(p.v):null;
       if(edits&&edits.length){
@@ -828,6 +828,17 @@ async function applyProject(kind,payload,build){
     upd("✅ APK pronto! ("+note+")\n"+link+"\n\nToque no link, baixe e instale por cima do app.");
   }catch(e){upd("⚠ "+e.message)}
   applying=false;
+}
+function renderFormatted(el,text){
+  const re=/(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;let at=0,m;
+  const addPlain=t=>linkify(el,t);
+  while((m=re.exec(text))){if(m.index>at)addPlain(text.slice(at,m.index));
+    const bold=m[0].startsWith("**"),node=document.createElement(bold?"strong":"em");
+    node.textContent=m[0].slice(bold?2:1,bold?-2:-1);
+    if(!bold){node.style.color="#c8d8e2";node.style.fontStyle="italic";node.style.textShadow="0 0 1px #dbe8ef"}
+    el.appendChild(node);at=re.lastIndex;
+  }
+  if(at<text.length)addPlain(text.slice(at));
 }
 function linkify(el,t){
   t.split(/(https?:\/\/[^\s)]+)/).forEach(seg=>{
