@@ -110,6 +110,13 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
+    public void pickLora() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, 3); } catch (Exception e) { llm.onPickedLora(null); }
+    }
+
     public void pickModel() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -127,6 +134,8 @@ public class MainActivity extends Activity {
             fileCb = null;
         } else if (rc == 2) {
             llm.onPicked(res == RESULT_OK && d != null ? d.getData() : null);
+        } else if (rc == 3) {
+            llm.onPickedLora(res == RESULT_OK && d != null ? d.getData() : null);
         } else super.onActivityResult(rc, res, d);
     }
 
