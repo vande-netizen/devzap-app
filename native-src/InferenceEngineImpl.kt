@@ -89,6 +89,9 @@ internal class InferenceEngineImpl private constructor(
     private external fun applyLora(path: String, scale: Float): Int
 
     @FastNative
+    private external fun clearLora(): Int
+
+    @FastNative
     private external fun updateTemperature(temp: Float)
 
     @FastNative
@@ -159,6 +162,12 @@ internal class InferenceEngineImpl private constructor(
         require(f.exists() && f.isFile && f.canRead()) { "LoRA GGUF file is not accessible" }
         val rc = applyLora(path, scale.coerceIn(0f, 2f))
         if (rc != 0) throw IOException("LoRA incompatible with this base model (error $rc)")
+    }
+
+    override suspend fun clearLoraAdapter() = withContext(llamaDispatcher) {
+        check(_state.value is InferenceEngine.State.ModelReady) { "Model must be ready before clearing LoRA" }
+        val rc = clearLora()
+        if (rc != 0) throw IOException("Could not clear LoRA adapter ($rc)")
     }
 
     override suspend fun setTemperature(temp: Float) = withContext(llamaDispatcher) {
@@ -249,8 +258,7 @@ internal class InferenceEngineImpl private constructor(
 
             processUserPrompt(message, predictLength).let { result ->
                 if (result != 0) {
-                    Log.e(TAG, "Failed to process user prompt: $result")
-                    return@flow
+                    throw IOException("Failed to process user prompt: $result")
                 }
             }
 
@@ -266,9 +274,11 @@ internal class InferenceEngineImpl private constructor(
             } else {
                 Log.i(TAG, "Assistant generation complete. Awaiting user prompt...")
             }
+            _readyForSystemPrompt = true
             _state.value = InferenceEngine.State.ModelReady
         } catch (e: CancellationException) {
             Log.i(TAG, "Assistant generation's flow collection cancelled.")
+            _readyForSystemPrompt = true
             _state.value = InferenceEngine.State.ModelReady
             throw e
         } catch (e: Exception) {
@@ -341,3 +351,4 @@ internal class InferenceEngineImpl private constructor(
         llamaScope.cancel()
     }
 }
+
