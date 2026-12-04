@@ -20,11 +20,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,9 +27,6 @@ import java.io.File
 class LlmBridge(private val act: MainActivity, private val web: WebView) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var job: Job? = null
-    private val inferenceMutex = Mutex()
-    private var loadedModelPath: String? = null
-    private var loadedLoraKey: String? = null
     private val dir: File
         get() = File(act.filesDir, "models").also { it.mkdirs() }
     private val loraDir: File
@@ -184,90 +176,44 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
     }
 
     @JavascriptInterface
-    @Synchronized
     fun generate(id: String, model: String, lora: String, loraScale: Float, temperature: Float, system: String, user: String, maxTokens: Int) {
-        if (job?.isActive == true) {
-            js("window.__llmErr(${q(id)},'Já existe uma resposta local em andamento. Aguarde e tente novamente.')")
-            return
-        }
+        job?.cancel()
         job = scope.launch {
-            inferenceMutex.withLock {
-                try {
-                    if (!supported()) throw Exception("Precisa de Android 13+ e processador arm64.")
-                    val f = File(dir, File(model).name)
-                    if (!f.exists()) throw Exception("Modelo não encontrado. Adicione o .gguf em Editar.")
-                    js("window.__llmSt(${q(id)},'Preparando o modelo local...')")
-                    val e = AiChat.getInferenceEngine(act)
-                    withTimeout(180000) {
-                        e.state.first {
-                            it is InferenceEngine.State.Initialized ||
-                                it is InferenceEngine.State.ModelReady ||
-                                it is InferenceEngine.State.Error
-                        }
-                    }
-                    if (e.state.value is InferenceEngine.State.Error) {
-                        e.cleanUp()
-                        loadedModelPath = null
-                        loadedLoraKey = null
-                    }
-                    if (e.state.value is InferenceEngine.State.ModelReady && loadedModelPath != f.absolutePath) {
-                        e.cleanUp()
-                        loadedModelPath = null
-                        loadedLoraKey = null
-                    }
-                    if (e.state.value is InferenceEngine.State.Initialized) {
-                        val sizeGb = f.length().toDouble() / 1_000_000_000.0
-                        val start = SystemClock.elapsedRealtime()
-                        js("window.__llmSt(${q(id)},'Carregando modelo de ${String.format(java.util.Locale.US,"%.1f",sizeGb)} GB; primeira carga pode demorar...')")
-                        val ticker = scope.launch {
-                            while (isActive) {
-                                delay(2500)
-                                val sec = (SystemClock.elapsedRealtime() - start) / 1000
-                                js("window.__llmSt(${q(id)},'Carregando modelo (${sec}s); mantenha esta conversa aberta')")
-                            }
-                        }
-                        try { e.loadModel(f.absolutePath) } finally { ticker.cancel() }
-                        loadedModelPath = f.absolutePath
-                        loadedLoraKey = null
-                    }
-                    if (e.state.value !is InferenceEngine.State.ModelReady) {
-                        throw Exception("O modelo não ficou pronto (${e.state.value.javaClass.simpleName}). Feche e abra o personagem e tente novamente.")
-                    }
-                    val adapterKey = if (lora.isBlank()) "" else File(loraDir, File(lora).name).absolutePath + "@" + loraScale
-                    if (adapterKey != loadedLoraKey) {
-                        if (lora.isNotBlank()) {
-                            val lf = File(loraDir, File(lora).name)
-                            if (!lf.exists()) throw Exception("LoRA não encontrado. Adicione o arquivo GGUF de novo.")
-                            js("window.__llmSt(${q(id)},'Aplicando LoRA ao modelo...')")
-                            e.loadLoraAdapter(lf.absolutePath, loraScale)
-                        } else if (!loadedLoraKey.isNullOrEmpty()) {
-                            e.clearLoraAdapter()
-                        }
-                        loadedLoraKey = adapterKey
-                    }
-                    e.setTemperature(temperature)
-                    e.setSystemPrompt(if (system.isBlank()) "Você é um assistente." else system)
-                    js("window.__llmSt(${q(id)},'Gerando resposta local...')")
-                    e.sendUserPrompt(user, maxTokens).collect { tok ->
-                        js("window.__llmTok(${q(id)},${q(tok)})")
-                    }
-                    js("window.__llmDone(${q(id)})")
-                } catch (c: CancellationException) {
-                    js("window.__llmDone(${q(id)})")
-                    throw c
-                } catch (t: Throwable) {
-                    if (t is OutOfMemoryError) {
-                        loadedModelPath = null
-                        loadedLoraKey = null
-                        js("window.__llmErr(${q(id)},'Memória insuficiente para carregar este modelo. Tente um GGUF menor ou uma quantização Q4.')")
-                    } else {
-                        js("window.__llmErr(${q(id)},${q(t.message ?: t.toString())})")
+            try {
+                if (!supported()) throw Exception("Precisa de Android 13+ e processador arm64.")
+                val f = File(dir, File(model).name)
+                if (!f.exists()) throw Exception("Modelo não encontrado. Adicione o .gguf em Editar.")
+                js("window.__llmSt(${q(id)},'Carregando o modelo...')")
+                val e = AiChat.getInferenceEngine(act)
+                withTimeout(90000) {
+                    e.state.first {
+                        it is InferenceEngine.State.Initialized ||
+                            it is InferenceEngine.State.ModelReady ||
+                            it is InferenceEngine.State.Error
                     }
                 }
+                if (e.state.value !is InferenceEngine.State.Initialized) e.cleanUp()
+                e.loadModel(f.absolutePath)
+                if(lora.isNotBlank()) {
+                    val lf=File(loraDir,File(lora).name)
+                    if(!lf.exists()) throw Exception("LoRA não encontrado. Adicione o arquivo GGUF de novo.")
+                    js("window.__llmSt(${q(id)},'Aplicando LoRA...')")
+                    e.loadLoraAdapter(lf.absolutePath,loraScale)
+                }
+                e.setTemperature(temperature)
+                e.setSystemPrompt(if (system.isBlank()) "Você é um assistente." else system)
+                js("window.__llmSt(${q(id)},'Gerando resposta...')")
+                e.sendUserPrompt(user, maxTokens).collect { tok ->
+                    js("window.__llmTok(${q(id)},${q(tok)})")
+                }
+                js("window.__llmDone(${q(id)})")
+            } catch (c: CancellationException) {
+                js("window.__llmDone(${q(id)})")
+                throw c
+            } catch (t: Throwable) {
+                js("window.__llmErr(${q(id)},${q(t.message ?: t.toString())})")
             }
         }
     }
-
 }
-
 
