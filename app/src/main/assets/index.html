@@ -21,7 +21,8 @@ button{cursor:pointer;border:0;background:none}
 #contacts{flex:1;overflow:auto}
 .ct{display:flex;gap:12px;padding:12px 14px;align-items:center;border-bottom:1px solid #1d282f;cursor:pointer}
 .ct:hover,.ct.on{background:#202c33}
-.av{width:48px;height:48px;border-radius:50%;background:#2a3942;display:flex;align-items:center;justify-content:center;font-size:25px;flex:none}
+.av{width:48px;height:48px;border-radius:50%;background:#2a3942;display:flex;align-items:center;justify-content:center;font-size:25px;flex:none;overflow:hidden}.av img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+#galleryGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}.gPhoto{position:relative;aspect-ratio:1;border-radius:12px;background:#111b21;overflow:hidden;border:2px solid transparent}.gPhoto.selected{border-color:#00a884}.gPhoto img{width:100%;height:100%;object-fit:cover}.gPhoto button{position:absolute;bottom:5px;left:5px;right:5px;background:#000b;border-radius:12px;padding:5px;font-size:11px}.gPhoto .delPhoto{left:auto;right:5px;width:28px;height:28px;background:#000b;border-radius:50%;font-size:15px}
 .ct .i{flex:1;min-width:0}
 .ct .n{font-weight:600}
 .ct .l{color:#8696a0;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -107,6 +108,7 @@ dialog textarea{height:90px;resize:vertical}
   <label>Perfil</label><select id="cKind"><option value="assistant">Assistente / programador</option><option value="rp">🎭 Personagem de roleplay</option></select>
   <details id="rpFields" open style="margin:10px 0;padding:10px;background:#182229;border-radius:10px">
     <summary style="cursor:pointer;font-weight:600">🎭 Configuração do personagem</summary>
+    <label>Foto de perfil</label><div style="display:flex;align-items:center;gap:12px"><div class="av" id="rpAvatarPreview" style="width:72px;height:72px"></div><button class="tb" id="rpOpenGallery">🖼 Abrir galeria</button></div>
     <label>Personalidade, aparência e história</label><textarea id="rpPersona" placeholder="Quem é o personagem? Como fala? O que quer?"></textarea>
     <label>Cenário / situação inicial</label><textarea id="rpScene" placeholder="Onde e quando se passa? O que está acontecendo?"></textarea>
     <label>Relação com o usuário</label><input id="rpRelation" placeholder="Ex.: aliados que se conheceram numa viagem">
@@ -152,6 +154,7 @@ dialog textarea{height:90px;resize:vertical}
   <div class="row"><button id="cDel">Excluir</button><button id="cX">Cancelar</button><button class="g" id="cOk">Salvar</button></div>
 </dialog>
 
+<dialog id="dGallery"><h3>🖼 Galeria do personagem</h3><p style="font-size:13px;color:#8696a0">Adicione imagens e toque em “Usar no perfil” para escolher a foto do personagem.</p><button class="tb" id="galleryAdd" style="margin-top:12px">➕ Adicionar fotos</button><div id="galleryGrid"></div><p id="galleryStatus" style="font-size:12px;color:#ffd27a;margin-top:8px"></p><div class="row"><button id="galleryClose">Voltar às configurações</button><button class="g" id="galleryDone">Concluir</button></div></dialog>
 <dialog id="dMem"><h3>🧠 Memória longa</h3><p style="color:#8696a0;font-size:13px">Este resumo fica salvo no aparelho e é enviado junto com o personagem em cada conversa.</p><textarea id="memText" style="width:100%;height:45vh;background:#2a3942;border:0;border-radius:8px;padding:10px;margin-top:10px"></textarea><div class="row"><button id="memX">Fechar</button><button class="g" id="memSave">Salvar memória</button></div></dialog>
 <dialog id="dS">
   <h3>Configurações</h3>
@@ -194,6 +197,18 @@ const cur=()=>S.contacts.find(c=>c.id===S.cur);
 const hhmm=t=>new Date(t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
+/* ---------- galeria de fotos local do personagem ---------- */
+let galleryDraft=[], galleryAvatar="";
+function photoSrc(name){if(!name)return "";try{const b=window.DevZapLLM&&window.DevZapLLM.photoData(name);return b?"data:image/jpeg;base64,"+b:""}catch(_e){return ""}}
+function setAvatar(el,c){el.textContent=c.emoji||"🤖";const src=photoSrc(c.avatar);if(src){const im=document.createElement("img");im.src=src;im.alt=c.name||"Foto do personagem";el.textContent="";el.appendChild(im)}}
+function renderGallery(){const grid=$("galleryGrid");grid.innerHTML="";galleryDraft.forEach((name,i)=>{const src=photoSrc(name),card=document.createElement("div");card.className="gPhoto"+(galleryAvatar===name?" selected":"");if(src){const im=document.createElement("img");im.src=src;im.alt="Foto do personagem";card.appendChild(im)}else{card.textContent="Imagem indisponível"}
+ const use=document.createElement("button");use.textContent=galleryAvatar===name?"✓ Foto de perfil":"Usar no perfil";use.onclick=()=>{galleryAvatar=name;renderGallery();renderRpAvatar()};card.appendChild(use);const del=document.createElement("button");del.className="delPhoto";del.textContent="×";del.title="Remover da galeria";del.onclick=()=>{galleryDraft=galleryDraft.filter((_,j)=>j!==i);if(galleryAvatar===name)galleryAvatar="";renderGallery();renderRpAvatar()};card.appendChild(del);grid.appendChild(card)});if(!galleryDraft.length){const x=document.createElement("p");x.style.cssText="grid-column:1/-1;color:#8696a0;padding:20px;text-align:center";x.textContent="Sua galeria está vazia. Toque em Adicionar fotos.";grid.appendChild(x)}}
+function renderRpAvatar(){const e=$("rpAvatarPreview");if(e)setAvatar(e,{emoji:$("cE").value||"🎭",avatar:galleryAvatar,name:$("cN").value})}
+window.__rolePhotoPicked=(name,error)=>{if(error){$("galleryStatus").textContent="⚠ "+error;return}if(name&&!galleryDraft.includes(name)){galleryDraft.push(name);galleryAvatar=name;$("galleryStatus").textContent="✅ Foto adicionada. Toque Concluir e depois Salvar.";renderGallery();renderRpAvatar()}};
+$("rpOpenGallery").onclick=()=>{if(!editId){$("galleryStatus").textContent="Salve o personagem primeiro para usar a galeria.";return}renderGallery();$("dGallery").showModal()};
+$("galleryAdd").onclick=()=>{if(window.DevZapLLM)window.DevZapLLM.pickPhoto();else $("galleryStatus").textContent="A galeria de fotos funciona na versão instalada do DevZap."};
+$("galleryClose").onclick=()=>$("dGallery").close();$("galleryDone").onclick=()=>{$("dGallery").close();renderRpAvatar()};
+
 /* ---------- lista ---------- */
 function renderList(){
   const box=$("contacts");box.innerHTML="";
@@ -201,7 +216,7 @@ function renderList(){
     const ch=S.chats[c.id]||[];const last=ch[ch.length-1];
     const d=document.createElement("div");d.className="ct"+(c.id===S.cur?" on":"");
     d.innerHTML='<div class="av"></div><div class="i"><div class="n"></div><div class="l"></div></div>';
-    d.querySelector(".av").textContent=c.emoji;d.querySelector(".n").textContent=c.name;
+    setAvatar(d.querySelector(".av"),c);d.querySelector(".n").textContent=c.name;
     d.querySelector(".l").textContent=last?(last.role==="user"?"Você: ":"")+last.text.replace(/```[\s\S]*?(```|$)/g,"[código]").slice(0,60):(c.model?(c.model==="__auto"?"🧭 automático":c.model.replace(/^.*\//,"")):"Qualquer modelo");
     d.onclick=()=>open(c.id);box.appendChild(d);
   });
@@ -210,7 +225,7 @@ function open(id){
   
   S.cur=id;const cc=cur();S.chats[id]=S.chats[id]||[];if(cc&&cc.kind==="rp"&&!S.chats[id].length&&cc.greeting)S.chats[id].push({role:"assistant",text:cc.greeting,time:Date.now()});save();document.body.classList.add("inchat");
   $("empty").style.display="none";$("chat").style.display="flex";
-  const c=cur();$("hAv").textContent=c.emoji;$("hN").textContent=c.name;$("hS").textContent=(c.provider&&c.provider!=="horde")?(c.provider+" • "+c.ocModel):(c.model==="__auto"?"🧭 Horde automático":c.model?"Horde • "+c.model.replace(/^.*\//,""):"Horde • qualquer modelo");
+  const c=cur();setAvatar($("hAv"),c);$("hN").textContent=c.name;$("hS").textContent=(c.provider&&c.provider!=="horde")?(c.provider+" • "+c.ocModel):(c.model==="__auto"?"🧭 Horde automático":c.model?"Horde • "+c.model.replace(/^.*\//,""):"Horde • qualquer modelo");
   renderList();renderMsgs();
 }
 /* ---------- mensagens ---------- */
@@ -1105,10 +1120,10 @@ $("memSave").onclick=()=>{const c=cur();if(c){c.memory=$("memText").value;save()
 function editContact(id){
   editId=id;const c=id?S.contacts.find(x=>x.id===id):{emoji:"🤖",name:"",model:"",len:1200,persona:CODE_RULES,kind:"assistant",temperature:.7};
   $("dCt").textContent=id?"Editar contato":"Novo contato IA";
-  $("cKind").value=c.kind||"assistant";$("rpFields").style.display=c.kind==="rp"?"block":"none";$("normalPersona").style.display=c.kind==="rp"?"none":"";$("rpPersona").value=c.persona||"";$("rpScene").value=c.scene||"";$("rpRelation").value=c.relation||"";$("rpStyle").value=c.style||"";$("rpGreeting").value=c.greeting||"";$("rpMemory").value=c.memory||"";$("rpLore").value=c.lore||"";$("rpLimits").value=c.limits||"";$("rpTemp").value=c.temperature||.85;$("rpLoraScale").value=c.loraScale||.7;refreshLoras(c.lora||"");$("cE").value=c.emoji;$("cPrj").value=c.project||"";$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
+  $("cKind").value=c.kind||"assistant";$("rpFields").style.display=c.kind==="rp"?"block":"none";$("normalPersona").style.display=c.kind==="rp"?"none":"";$("rpPersona").value=c.persona||"";$("rpScene").value=c.scene||"";$("rpRelation").value=c.relation||"";$("rpStyle").value=c.style||"";$("rpGreeting").value=c.greeting||"";$("rpMemory").value=c.memory||"";$("rpLore").value=c.lore||"";$("rpLimits").value=c.limits||"";$("rpTemp").value=c.temperature||.85;$("rpLoraScale").value=c.loraScale||.7;galleryDraft=(c.gallery||[]).slice();galleryAvatar=c.avatar||"";renderRpAvatar();refreshLoras(c.lora||"");$("cE").value=c.emoji;$("cPrj").value=c.project||"";$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
   fillModels(c.model);$("cProv").value=c.provider||"horde";$("cUrl").value=c.localUrl||"";$("lBox").style.display=$("cProv").value==="local"?"":"none";$("cOM").value=c.ocModel||"";$("ocBox").style.display=($("cProv").value==="horde"||$("cProv").value==="native")?"none":"";$("nBox").style.display=$("cProv").value==="native"?"":"none";if($("cProv").value==="native")refreshNative(c.ocModel);$("dC").showModal();
 }
-$("cKind").onchange=()=>{$("rpFields").style.display=$("cKind").value==="rp"?"block":"none";$("normalPersona").style.display=$("cKind").value==="rp"?"none":"";if($("cKind").value==="rp"&&!$("rpPersona").value){$("rpPersona").value=RP_DEFAULT.persona;$("rpScene").value=RP_DEFAULT.scene;$("rpRelation").value=RP_DEFAULT.relation;$("rpStyle").value=RP_DEFAULT.style;$("rpGreeting").value=RP_DEFAULT.greeting;$("rpLore").value=RP_DEFAULT.lore;$("rpLimits").value=RP_DEFAULT.limits}};
+$("cN").oninput=renderRpAvatar;$("cE").oninput=renderRpAvatar;$("cKind").onchange=()=>{$("rpFields").style.display=$("cKind").value==="rp"?"block":"none";$("normalPersona").style.display=$("cKind").value==="rp"?"none":"";if($("cKind").value==="rp"&&!$("rpPersona").value){$("rpPersona").value=RP_DEFAULT.persona;$("rpScene").value=RP_DEFAULT.scene;$("rpRelation").value=RP_DEFAULT.relation;$("rpStyle").value=RP_DEFAULT.style;$("rpGreeting").value=RP_DEFAULT.greeting;$("rpLore").value=RP_DEFAULT.lore;$("rpLimits").value=RP_DEFAULT.limits}};
 $("bAdd").onclick=()=>editContact(null);
 $("bEdit").onclick=()=>editContact(S.cur);
 $("cX").onclick=()=>$("dC").close();
@@ -1138,8 +1153,8 @@ $("ocLoad").onclick=async e=>{
 $("cClone").onclick=cloneRepo;
 $("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
 $("cOk").onclick=()=>{
-  const o={kind:$("cKind").value,scene:$("rpScene").value,relation:$("rpRelation").value,style:$("rpStyle").value,greeting:$("rpGreeting").value,memory:$("rpMemory").value,lore:$("rpLore").value,limits:$("rpLimits").value,temperature:Math.max(.1,Math.min(1.5,+$("rpTemp").value||.85)),lora:$("rpLora").value,loraScale:Math.max(0,Math.min(2,+$("rpLoraScale").value||.7)),emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cKind").value==="rp"?$("rpPersona").value:$("cP").value,provider:$("cProv").value,localUrl:$("cUrl").value.trim(),ocModel:$("cProv").value==="native"?($("cNM").value||""):$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
-  if(editId)Object.assign(S.contacts.find(x=>x.id===editId),o);
+  const o={gallery:galleryDraft.slice(),avatar:galleryAvatar,kind:$("cKind").value,scene:$("rpScene").value,relation:$("rpRelation").value,style:$("rpStyle").value,greeting:$("rpGreeting").value,memory:$("rpMemory").value,lore:$("rpLore").value,limits:$("rpLimits").value,temperature:Math.max(.1,Math.min(1.5,+$("rpTemp").value||.85)),lora:$("rpLora").value,loraScale:Math.max(0,Math.min(2,+$("rpLoraScale").value||.7)),emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cKind").value==="rp"?$("rpPersona").value:$("cP").value,provider:$("cProv").value,localUrl:$("cUrl").value.trim(),ocModel:$("cProv").value==="native"?($("cNM").value||""):$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
+  if(editId){const old=S.contacts.find(x=>x.id===editId);const removed=(old.gallery||[]).filter(n=>!o.gallery.includes(n));removed.forEach(n=>{const used=S.contacts.some(x=>x.id!==editId&&((x.gallery||[]).includes(n)||x.avatar===n));if(!used&&window.DevZapLLM)window.DevZapLLM.deletePhoto(n)});Object.assign(old,o);}
   else{const id="c"+Date.now();S.contacts.push({id,...o});editId=id}
   save();$("dC").close();renderList();open(editId);
 };
@@ -1193,3 +1208,4 @@ S.cur=null;
 </script>
 </body>
 </html>
+
