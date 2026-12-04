@@ -24,6 +24,8 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
     private var job: Job? = null
     private val dir: File
         get() = File(act.filesDir, "models").also { it.mkdirs() }
+    private val loraDir: File
+        get() = File(act.filesDir, "loras").also { it.mkdirs() }
 
     private fun js(code: String) {
         act.runOnUiThread { web.evaluateJavascript(code, null) }
@@ -44,6 +46,17 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
             }
         return arr.toString()
     }
+
+    @JavascriptInterface
+    fun adapters(): String {
+        val arr = JSONArray()
+        (loraDir.listFiles() ?: emptyArray()).filter { it.isFile && it.name.endsWith(".gguf") }.sortedBy { it.name }.forEach {
+            arr.put(JSONObject().put("name",it.name).put("size",it.length()))
+        }
+        return arr.toString()
+    }
+    @JavascriptInterface fun pickLora() { act.runOnUiThread { act.pickLora() } }
+    @JavascriptInterface fun deleteLora(name: String): Boolean = File(loraDir,File(name).name).delete()
 
     @JavascriptInterface
     fun pickModel() {
@@ -110,8 +123,23 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
         }
     }
 
+    fun onPickedLora(uri: Uri?) {
+        if(uri==null){js("window.__llmLoraPicked(null,'cancelado')");return}
+        scope.launch {
+            var dest:File?=null
+            try {
+                var name="adapter.gguf"
+                act.contentResolver.query(uri,null,null,null,null)?.use { c -> if(c.moveToFirst()){val ni=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(ni>=0)name=c.getString(ni)?:name} }
+                name=File(name).name;if(!name.endsWith(".gguf",true))throw Exception("LoRA precisa estar no formato GGUF (.gguf).")
+                dest=File(loraDir,name)
+                act.contentResolver.openInputStream(uri)!!.use { input -> dest!!.outputStream().use { out -> val buf=ByteArray(1 shl 20);var first=true;while(true){val n=input.read(buf);if(n<0)break;if(first){first=false;if(n<4||String(buf,0,4,Charsets.ISO_8859_1)!="GGUF")throw Exception("Arquivo não é um GGUF válido.")};out.write(buf,0,n)} } }
+                js("window.__llmLoraPicked(${q(name)},null)")
+            }catch(t:Throwable){dest?.delete();js("window.__llmLoraPicked(null,${q(t.message?:t.toString())})")}
+        }
+    }
+
     @JavascriptInterface
-    fun generate(id: String, model: String, system: String, user: String, maxTokens: Int) {
+    fun generate(id: String, model: String, lora: String, loraScale: Float, temperature: Float, system: String, user: String, maxTokens: Int) {
         job?.cancel()
         job = scope.launch {
             try {
@@ -129,6 +157,13 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
                 }
                 if (e.state.value !is InferenceEngine.State.Initialized) e.cleanUp()
                 e.loadModel(f.absolutePath)
+                if(lora.isNotBlank()) {
+                    val lf=File(loraDir,File(lora).name)
+                    if(!lf.exists()) throw Exception("LoRA não encontrado. Adicione o arquivo GGUF de novo.")
+                    js("window.__llmSt(${q(id)},'Aplicando LoRA...')")
+                    e.loadLoraAdapter(lf.absolutePath,loraScale)
+                }
+                e.setTemperature(temperature)
                 e.setSystemPrompt(if (system.isBlank()) "Você é um assistente." else system)
                 js("window.__llmSt(${q(id)},'Gerando resposta...')")
                 e.sendUserPrompt(user, maxTokens).collect { tok ->
