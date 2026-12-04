@@ -136,18 +136,6 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_applyLora(JNIEnv *env, jobject,
 }
 
 extern "C"
-JNIEXPORT jint JNICALL
-Java_com_arm_aichat_internal_InferenceEngineImpl_clearLora(JNIEnv *, jobject) {
-    if (!g_context) return 1;
-    if (g_lora_adapter) {
-        llama_set_adapters_lora(g_context, nullptr, 0, nullptr);
-        llama_adapter_lora_free(g_lora_adapter);
-        g_lora_adapter = nullptr;
-    }
-    return 0;
-}
-
-extern "C"
 JNIEXPORT void JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_updateTemperature(JNIEnv *, jobject, jfloat temp) {
     if (g_sampler) common_sampler_free(g_sampler);
@@ -402,7 +390,11 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
         jobject /*unused*/,
         jstring jsystem_prompt
 ) {
-    // Reset the conversation KV cache while retaining the loaded model and LoRA.
+    // Detach and free the optional LoRA before freeing its base model.
+    if (g_context && g_lora_adapter) llama_set_adapters_lora(g_context, nullptr, 0, nullptr);
+    if (g_lora_adapter) { llama_adapter_lora_free(g_lora_adapter); g_lora_adapter = nullptr; }
+
+    // Reset long-term & short-term states
     reset_long_term_states();
     reset_short_term_states();
 
@@ -612,4 +604,3 @@ JNIEXPORT void JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_shutdown(JNIEnv *, jobject /*unused*/) {
     llama_backend_free();
 }
-
