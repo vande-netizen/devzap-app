@@ -42,7 +42,7 @@ button{cursor:pointer;border:0;background:none}
 .acts button.g{background:#00a884;color:#06130f;font-weight:600}
 .sys{align-self:center;background:#182229;color:#8696a0;font-size:12.5px;padding:5px 12px;border-radius:8px}
 #menu{background:#111b21;padding:6px 8px;display:flex;gap:8px;justify-content:space-around;border-top:1px solid #222d34}
-#menu .tb{flex:1;padding:8px 6px;font-size:13px}
+#menu .tb{flex:1;padding:7px 4px;font-size:12px}
 #chatTop{flex-wrap:nowrap}
 #bar{background:#202c33;padding:8px 10px;display:flex;gap:8px;align-items:flex-end}
 #inp{flex:1;background:#2a3942;border:0;border-radius:20px;padding:10px 14px;resize:none;max-height:130px;height:42px;outline:none;line-height:1.35}
@@ -86,6 +86,7 @@ dialog textarea{height:90px;resize:vertical}
     <div id="msgs"></div>
     <div id="menu">
       <button class="tb" id="bEdit">✏ Editar</button>
+      <button class="tb" id="bMem">🧠 Memória</button>
       <button class="tb" id="bClr">🗑 Limpar</button>
       <button class="tb" id="bCfg2">⚙ Config</button>
     </div>
@@ -103,6 +104,26 @@ dialog textarea{height:90px;resize:vertical}
   <h3 id="dCt">Contato IA</h3>
   <label>Emoji</label><input id="cE" maxlength="2">
   <label>Nome</label><input id="cN">
+  <label>Perfil</label><select id="cKind"><option value="assistant">Assistente / programador</option><option value="rp">🎭 Personagem de roleplay</option></select>
+  <details id="rpFields" open style="margin:10px 0;padding:10px;background:#182229;border-radius:10px">
+    <summary style="cursor:pointer;font-weight:600">🎭 Configuração do personagem</summary>
+    <label>Personalidade, aparência e história</label><textarea id="rpPersona" placeholder="Quem é o personagem? Como fala? O que quer?"></textarea>
+    <label>Cenário / situação inicial</label><textarea id="rpScene" placeholder="Onde e quando se passa? O que está acontecendo?"></textarea>
+    <label>Relação com o usuário</label><input id="rpRelation" placeholder="Ex.: aliados que se conheceram numa viagem">
+    <label>Estilo de resposta</label><input id="rpStyle" placeholder="Ex.: imersivo, diálogo + ações entre *asteriscos*, 2–4 parágrafos">
+    <label>Primeira fala do personagem</label><textarea id="rpGreeting" placeholder="A fala que inicia a aventura"></textarea>
+    <label>Memória longa (persistente)</label><textarea id="rpMemory" placeholder="Fatos importantes, promessas, acontecimentos e relações. Fica salva no aparelho."></textarea>
+    <label>Notas do mundo / lorebook</label><textarea id="rpLore" placeholder="Lugares, personagens, regras do mundo e detalhes importantes"></textarea>
+    <label>Limites e preferências do roleplay</label><textarea id="rpLimits" placeholder="Temas que prefere evitar, tom, ritmo e consentimento narrativo"></textarea>
+    <label>Temperatura criativa (0.1–1.5)</label><input id="rpTemp" type="number" min="0.1" max="1.5" step="0.1">
+    <label>LoRA GGUF (opcional; só no modelo local)</label>
+    <select id="rpLora"></select>
+    <div style="display:flex;gap:8px;margin-top:6px"><button class="tb" id="rpLoraAdd">📎 Adicionar LoRA</button><button class="tb" id="rpLoraDel">Remover</button></div>
+    <label>Força do LoRA (scale)</label><input id="rpLoraScale" type="number" min="0" max="2" step="0.05">
+    <p id="rpLoraStatus" style="font-size:12px;color:#ffd27a;margin-top:5px">LoRA: arquivos GGUF compatíveis com o modelo base. Funciona apenas com “Modelo no celular”.</p>
+    <button class="tb" id="rpMemSum" style="margin-top:8px">🧠 Resumir conversa na memória</button>
+    <p id="rpMemStatus" style="font-size:12px;color:#ffd27a;margin-top:4px"></p>
+  </details>
   <label>Modelo do AI Horde <button id="cRef" style="font-size:12px;color:#00a884">⟳ atualizar</button></label>
   <select id="cM"></select>
   <label>Provedor desta IA</label>
@@ -126,11 +147,12 @@ dialog textarea{height:90px;resize:vertical}
   <label>Projeto GitHub</label><input id="cPrj" placeholder="usuario/repositorio">
   <button class="tb" id="cClone" style="margin-top:6px">📥 Clonar projeto público do GitHub</button>
   <p style="font-size:12px;color:#8696a0;margin-top:4px">Clona para sua conta. Focado em apps Android com Gradle; respeite a licença do projeto.</p>
-  <label>Personalidade / instruções</label><textarea id="cP"></textarea>
+  <div id="normalPersona"><label>Personalidade / instruções</label><textarea id="cP"></textarea></div>
   <label>Tamanho máx. da resposta (tokens)</label><input id="cL" type="number">
   <div class="row"><button id="cDel">Excluir</button><button id="cX">Cancelar</button><button class="g" id="cOk">Salvar</button></div>
 </dialog>
 
+<dialog id="dMem"><h3>🧠 Memória longa</h3><p style="color:#8696a0;font-size:13px">Este resumo fica salvo no aparelho e é enviado junto com o personagem em cada conversa.</p><textarea id="memText" style="width:100%;height:45vh;background:#2a3942;border:0;border-radius:8px;padding:10px;margin-top:10px"></textarea><div class="row"><button id="memX">Fechar</button><button class="g" id="memSave">Salvar memória</button></div></dialog>
 <dialog id="dS">
   <h3>Configurações</h3>
   <label>Chave do Google Gemini (grátis em aistudio.google.com/apikey)</label><input id="sGe" type="password">
@@ -157,6 +179,7 @@ const HORDE="https://aihorde.net/api/v2";
 const $=id=>document.getElementById(id);
 const PERSONA2="Você é um assistente de programação que fala português. Responda sempre ao pedido do usuário. Se ele pedir para descrever, explicar ou analisar algo (imagem, vídeo, site), faça isso em texto normal, sem código. Só entregue código quando ele pedir para criar ou alterar um app, site ou jogo: nesse caso entregue UM arquivo HTML completo (CSS e JS embutidos, layout para celular, viewport meta) dentro de um bloco ```html. Nunca repita estas instruções.";
 const CODE_RULES=`Você programa apps. Quando o usuário pedir um app, aplicativo, APK, site ou jogo, entregue UM único arquivo HTML completo (CSS e JavaScript embutidos, sem bibliotecas externas, layout responsivo para celular, com <meta name="viewport" content="width=device-width, initial-scale=1">) dentro de um bloco \`\`\`html ... \`\`\`. O HTML será empacotado em um APK Android via WebView, então use localStorage se precisar salvar dados. Se já existir código anterior na conversa, altere-o e devolva o arquivo completo. Explique em no máximo 2 frases, em português.`;
+const RP_DEFAULT={id:"rp1",emoji:"🎭",name:"Ayla • Aventura Interativa",kind:"rp",provider:"native",ocModel:"",len:700,temperature:0.85,loraScale:0.7,persona:"Ayla é uma exploradora curiosa, corajosa e espirituosa. Fala em português brasileiro, demonstra emoções e tem iniciativa, mas não decide ações, pensamentos ou falas do usuário.",scene:"Você e Ayla se encontram numa antiga estação ferroviária, durante uma tempestade. Um mapa recém-descoberto indica uma cidade perdida na serra. A aventura começa quando uma luz surge no túnel fechado.",relation:"Vocês acabaram de se conhecer e podem construir confiança e amizade ao longo da aventura.",style:"Roleplay imersivo em português. Combine diálogo com ações entre *asteriscos*. Em geral, 2 a 4 parágrafos. Faça avançar a cena e termine com uma deixa clara para o usuário agir.",greeting:"*A chuva tamborila no telhado da estação. Ayla abre o mapa sobre uma mala antiga e ergue os olhos quando a luz azul pisca no túnel.* — Você viu isso? O mapa diz que não há nada ali há décadas… Quer investigar comigo?",memory:"",lore:"A estação fica na serra e está abandonada. O mapa mostra uma cidade perdida, mas suas pistas ainda são desconhecidas. A história deve avançar pelas escolhas do usuário; não revele tudo de uma vez.",limits:"Mantenha o roleplay não explícito. Não controle o personagem do usuário; descreva apenas o ambiente e as ações dos outros personagens. Peça confirmação antes de grandes mudanças irreversíveis na história."};
 const DEF=[
  {id:"c1",emoji:"👨‍💻",name:"Dev APK",model:"__auto",len:1200,persona:CODE_RULES},
  {id:"c2",emoji:"🎮",name:"Mestre dos Jogos",model:"__auto",len:1200,persona:CODE_RULES+" Você é especialista em jogos simples e divertidos."},
@@ -164,6 +187,7 @@ const DEF=[
 ];
 let S=JSON.parse(localStorage.getItem("zc3")||"null")||{key:"1IJXU3jdNV-s4tX-5FKpTQ",appName:"Meu App",contacts:DEF,chats:{},cur:null};
 const save=()=>localStorage.setItem("zc3",JSON.stringify(S));
+if(!S.migrRP){S.contacts.push({...RP_DEFAULT});S.migrRP=1;save()}
 if(!S.contacts.some(c=>c.project)&&!S.migr16){S.contacts.unshift({id:"cproj",emoji:"🛠",name:"Editar DevZap",model:"",provider:"gemini",ocModel:"gemini-3.5-flash-lite",len:1200,persona:"",project:"vande-netizen/devzap-app"});S.migr16=1;save()}
 let models=[],busy=false,editId=null;
 const cur=()=>S.contacts.find(c=>c.id===S.cur);
@@ -184,7 +208,7 @@ function renderList(){
 }
 function open(id){
   
-  S.cur=id;save();document.body.classList.add("inchat");
+  S.cur=id;const cc=cur();S.chats[id]=S.chats[id]||[];if(cc&&cc.kind==="rp"&&!S.chats[id].length&&cc.greeting)S.chats[id].push({role:"assistant",text:cc.greeting,time:Date.now()});save();document.body.classList.add("inchat");
   $("empty").style.display="none";$("chat").style.display="flex";
   const c=cur();$("hAv").textContent=c.emoji;$("hN").textContent=c.name;$("hS").textContent=(c.provider&&c.provider!=="horde")?(c.provider+" • "+c.ocModel):(c.model==="__auto"?"🧭 Horde automático":c.model?"Horde • "+c.model.replace(/^.*\//,""):"Horde • qualquer modelo");
   renderList();renderMsgs();
@@ -266,7 +290,7 @@ async function askOC(c,persona,code,ch,um,imgs,status){
     const call=async m=>{
       const ac=new AbortController();let idle=setTimeout(()=>ac.abort(),40000);
       try{
-        const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":streamGenerateContent?alt=sse&key="+encodeURIComponent(key),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:c.project?32768:8192}})});
+        const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+m+":streamGenerateContent?alt=sse&key="+encodeURIComponent(key),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:c.kind==="rp"?(+c.temperature||.85):.4,maxOutputTokens:c.project?32768:8192}})});
         if(!r.ok){const t=await r.text();let e=null;try{e=JSON.parse(t)}catch(_e){}let mm=e&&e.error&&e.error.message||t.slice(0,200);throw new Error(r.status+" "+mm)}
         const rd=r.body.getReader(),dec=new TextDecoder();let buf="",txt="",fin="",block="";
         while(true){
@@ -323,7 +347,7 @@ async function askOC(c,persona,code,ch,um,imgs,status){
   const headers={"Content-Type":"application/json"};
   if(p!=="pollinations"&&p!=="local")headers.Authorization="Bearer "+key;
   if(p==="opencode")headers["x-opencode-session"]="ses_devzap_"+c.id;
-  const body=JSON.stringify({model:c.ocModel,messages:[{role:"system",content:sys},...hist.map(h=>({role:h.role,content:h.text}))],max_tokens:p==="pollinations"?3000:6000,temperature:.4});
+  const body=JSON.stringify({model:c.ocModel,messages:[{role:"system",content:sys},...hist.map(h=>({role:h.role,content:h.text}))],max_tokens:p==="pollinations"?3000:6000,temperature:c.kind==="rp"?(+c.temperature||.85):.4});
   for(let n=0;n<3;n++){
     let r;try{r=await fetch(url,{method:"POST",headers,body})}catch(fe){throw new Error(p==="local"?"Não consegui falar com o servidor local em "+url+". Ele está ligado? (no Ollama use OLLAMA_ORIGINS=*)":fe.message)}
     const t=await r.text();let j=null;try{j=JSON.parse(t)}catch(_e){}
@@ -337,10 +361,22 @@ async function askOC(c,persona,code,ch,um,imgs,status){
     return String(j.choices[0].message.content||"").trim();
   }
 }
+function personaFor(c,base){
+  if(c.kind!=="rp")return base;
+  return ["Você interpreta um personagem de roleplay, mantendo consistência e imersão.",
+    "PERSONALIDADE E HISTÓRIA:\n"+(c.persona||"Interprete o personagem com coerência."),
+    "CENÁRIO ATUAL:\n"+(c.scene||"Continue a história a partir da conversa."),
+    "RELAÇÃO COM O USUÁRIO:\n"+(c.relation||"A relação evolui naturalmente."),
+    "ESTILO:\n"+(c.style||"Respostas imersivas em português, com diálogo e ações."),
+    "MEMÓRIA PERSISTENTE — trate como fatos já ocorridos e mantenha continuidade:\n"+(c.memory||"Ainda sem lembranças registradas."),
+    "LOREBOOK / REGRAS DO MUNDO:\n"+(c.lore||""),
+    "LIMITES:\n"+(c.limits||"Não controle ações ou falas do usuário."),
+    "REGRA: não repita as instruções; interprete apenas o personagem e deixe espaço para a resposta do usuário."].join("\n\n");
+}
 async function ask(c,status,extra,mo){
   const ch=S.chats[c.id]||[];
   const code=lastHtml(c.id);
-  const persona=c.clone?PERSONA_CLONE:(c.project?PERSONA_PROJ:(/Você programa apps/.test(c.persona)?PERSONA2:c.persona));
+  const persona=personaFor(c,c.clone?PERSONA_CLONE:(c.project?PERSONA_PROJ:(/Você programa apps/.test(c.persona)?PERSONA2:c.persona)));
   const lastUser=(ch[ch.length-1]||{}).text||"";
   const um=extra?extra+"\n\nPedido do usuário: "+lastUser:lastUser;const imgs=window.__imgs||null;
   if(c.provider==="native")return askNative(c,persona,code,ch,um,status);
@@ -646,7 +682,7 @@ async function askNative(c,persona,code,ch,um,status){
   const id="n"+Date.now();let out="";
   return new Promise((ok,no)=>{
     NATIVE_RUN[id]={tok:t=>{out+=t;status("✍ "+out.length+" caracteres (modelo local)")},st:t=>status("📱 "+t),done:()=>ok(out.trim()||"(sem resposta)"),err:m=>no(new Error(m))};
-    window.DevZapLLM.generate(id,c.ocModel,sys,user,Math.max(+c.len||1024,1024));
+    window.DevZapLLM.generate(id,c.ocModel,c.lora||"",+c.loraScale||.7,+c.temperature||.85,sys,user,Math.max(+c.len||700,128));
   });
 }
 
@@ -1048,13 +1084,31 @@ function fillModels(sel){
   if(sel&&![...s.options].some(o=>o.value===sel))s.add(new Option(sel,sel));
   s.value=sel||"";
 }
+/* ---------- memória longa e LoRA de personagem ---------- */
+function refreshLoras(sel){const s=$("rpLora");s.innerHTML="";s.add(new Option("Sem LoRA",""));const B=window.DevZapLLM;if(B){let a=[];try{a=JSON.parse(B.adapters())}catch(_e){}a.forEach(x=>s.add(new Option(x.name+" ("+(x.size/1e9).toFixed(1)+" GB)",x.name)))}if(sel)s.value=sel}
+window.__llmLoraPicked=(n,e)=>{const t=$("rpLoraStatus");if(e){t.textContent="⚠ "+e;return}t.textContent=n?"✅ LoRA adicionado: "+n:"LoRA não selecionado";refreshLoras(n||"")};
+$("rpLoraAdd").onclick=e=>{e.preventDefault();if(window.DevZapLLM)window.DevZapLLM.pickLora();else $("rpLoraStatus").textContent="LoRA só pode ser adicionado no APK instalado."};
+$("rpLoraDel").onclick=e=>{e.preventDefault();const n=$("rpLora").value;if(n&&confirm("Remover o LoRA "+n+"?")){window.DevZapLLM.deleteLora(n);refreshLoras("")}};
+$("rpMemSum").onclick=async e=>{
+ e.preventDefault();const c=cur();if(!c)return;const chat=S.chats[c.id]||[];const txt=chat.filter(x=>!/^⚠/.test(x.text)).slice(-40).map(x=>(x.role==="user"?"Usuário: ":c.name+": ")+x.text.replace(/```[\s\S]*?(```|$)/g,"[código omitido]").slice(0,900)).join("\n");
+ if(!txt){$("rpMemStatus").textContent="Ainda não há conversa para resumir.";return}
+ const temp={...c,kind:"assistant",persona:"Resuma fatos para memória persistente de uma história de roleplay. Preserve personagens, relações, aparência, eventos confirmados, promessas, itens, lugares, objetivos e pontas soltas. Não invente fatos. Seja conciso, em tópicos, até 1200 palavras. Retorne apenas a memória atualizada.",project:"",clone:false};
+ const old=S.chats[c.id];S.chats[c.id]=[{role:"user",text:"Atualize a memória com base nesta conversa, integrando a memória existente sem perder fatos: \n\nMEMÓRIA ANTERIOR:\n"+(c.memory||"(vazia)")+"\n\nCONVERSA:\n"+txt,time:Date.now()}];
+ try{$("rpMemStatus").textContent="⏳ Resumindo conversa...";const out=await ask(temp,x=>$("rpMemStatus").textContent=x,"",null);$("rpMemory").value=out;$("rpMemStatus").textContent="✅ Revise o resumo e toque em Salvar."}
+ catch(err){$("rpMemStatus").textContent="⚠ "+err.message}
+ finally{S.chats[c.id]=old}
+};
+$("bMem").onclick=()=>{const c=cur();if(!c)return;$("memText").value=c.memory||"";$("dMem").showModal()};
+$("memX").onclick=()=>$("dMem").close();
+$("memSave").onclick=()=>{const c=cur();if(c){c.memory=$("memText").value;save();$("dMem").close()}};
 /* ---------- diálogos ---------- */
 function editContact(id){
-  editId=id;const c=id?S.contacts.find(x=>x.id===id):{emoji:"🤖",name:"",model:"",len:1200,persona:CODE_RULES};
+  editId=id;const c=id?S.contacts.find(x=>x.id===id):{emoji:"🤖",name:"",model:"",len:1200,persona:CODE_RULES,kind:"assistant",temperature:.7};
   $("dCt").textContent=id?"Editar contato":"Novo contato IA";
-  $("cE").value=c.emoji;$("cPrj").value=c.project||"";$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
+  $("cKind").value=c.kind||"assistant";$("rpFields").style.display=c.kind==="rp"?"block":"none";$("normalPersona").style.display=c.kind==="rp"?"none":"";$("rpPersona").value=c.persona||"";$("rpScene").value=c.scene||"";$("rpRelation").value=c.relation||"";$("rpStyle").value=c.style||"";$("rpGreeting").value=c.greeting||"";$("rpMemory").value=c.memory||"";$("rpLore").value=c.lore||"";$("rpLimits").value=c.limits||"";$("rpTemp").value=c.temperature||.85;$("rpLoraScale").value=c.loraScale||.7;refreshLoras(c.lora||"");$("cE").value=c.emoji;$("cPrj").value=c.project||"";$("cN").value=c.name;$("cP").value=c.persona;$("cL").value=c.len;$("cDel").style.display=id?"":"none";
   fillModels(c.model);$("cProv").value=c.provider||"horde";$("cUrl").value=c.localUrl||"";$("lBox").style.display=$("cProv").value==="local"?"":"none";$("cOM").value=c.ocModel||"";$("ocBox").style.display=($("cProv").value==="horde"||$("cProv").value==="native")?"none":"";$("nBox").style.display=$("cProv").value==="native"?"":"none";if($("cProv").value==="native")refreshNative(c.ocModel);$("dC").showModal();
 }
+$("cKind").onchange=()=>{$("rpFields").style.display=$("cKind").value==="rp"?"block":"none";$("normalPersona").style.display=$("cKind").value==="rp"?"none":"";if($("cKind").value==="rp"&&!$("rpPersona").value){$("rpPersona").value=RP_DEFAULT.persona;$("rpScene").value=RP_DEFAULT.scene;$("rpRelation").value=RP_DEFAULT.relation;$("rpStyle").value=RP_DEFAULT.style;$("rpGreeting").value=RP_DEFAULT.greeting;$("rpLore").value=RP_DEFAULT.lore;$("rpLimits").value=RP_DEFAULT.limits}};
 $("bAdd").onclick=()=>editContact(null);
 $("bEdit").onclick=()=>editContact(S.cur);
 $("cX").onclick=()=>$("dC").close();
@@ -1084,7 +1138,7 @@ $("ocLoad").onclick=async e=>{
 $("cClone").onclick=cloneRepo;
 $("cRef").onclick=async e=>{e.preventDefault();await loadModels();fillModels($("cM").value)};
 $("cOk").onclick=()=>{
-  const o={emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cP").value,provider:$("cProv").value,localUrl:$("cUrl").value.trim(),ocModel:$("cProv").value==="native"?($("cNM").value||""):$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
+  const o={kind:$("cKind").value,scene:$("rpScene").value,relation:$("rpRelation").value,style:$("rpStyle").value,greeting:$("rpGreeting").value,memory:$("rpMemory").value,lore:$("rpLore").value,limits:$("rpLimits").value,temperature:Math.max(.1,Math.min(1.5,+$("rpTemp").value||.85)),lora:$("rpLora").value,loraScale:Math.max(0,Math.min(2,+$("rpLoraScale").value||.7)),emoji:$("cE").value||"🤖",name:$("cN").value.trim()||"IA",model:$("cM").value,len:+$("cL").value||1024,persona:$("cKind").value==="rp"?$("rpPersona").value:$("cP").value,provider:$("cProv").value,localUrl:$("cUrl").value.trim(),ocModel:$("cProv").value==="native"?($("cNM").value||""):$("cOM").value.trim(),project:$("cPrj").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\.git$/,"").replace(/\/$/,"")};
   if(editId)Object.assign(S.contacts.find(x=>x.id===editId),o);
   else{const id="c"+Date.now();S.contacts.push({id,...o});editId=id}
   save();$("dC").close();renderList();open(editId);
