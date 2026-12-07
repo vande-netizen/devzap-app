@@ -30,6 +30,10 @@ import java.io.File
 class LlmBridge(private val act: MainActivity, private val web: WebView) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var job: Job? = null
+    // Keep the loaded native model warm between chat turns; loading a 5.7 GB
+    // GGUF on every message stalls Android and can trigger an ANR.
+    private var loadedModelPath: String? = null
+    private var loadedAdapterKey: String? = null
     private val dir: File
         get() = File(act.filesDir, "models").also { it.mkdirs() }
     private val loraDir: File
@@ -182,18 +186,15 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
     fun generate(id: String, model: String, lora: String, loraScale: Float, temperature: Float, system: String, user: String, maxTokens: Int) {
         job?.cancel()
         job = scope.launch {
+            var engine: InferenceEngine? = null
             try {
                 if (!supported()) throw Exception("Precisa de Android 13+ e processador arm64.")
                 val f = File(dir, File(model).name)
                 if (!f.exists()) throw Exception("Modelo não encontrado. Adicione o .gguf em Editar.")
-                // Do not reject GGUF files using a file-size/RAM heuristic: mmap and backend
-                // allocation differ by model/device, and a false threshold blocks valid models.
-                val fileBytes = f.length()
-                val fileGb = fileBytes.toDouble() / 1_000_000_000.0
+                val fileGb = f.length().toDouble() / 1_000_000_000.0
                 val fileLabel = String.format(java.util.Locale.US, "%.2f", fileGb)
-                val start = SystemClock.elapsedRealtime()
-                js("window.__llmSt(${q(id)},'Preparando modelo local de $fileLabel GB...')")
                 val e = AiChat.getInferenceEngine(act)
+                engine = e
                 withTimeout(90000) {
                     e.state.first {
                         it is InferenceEngine.State.Initialized ||
@@ -201,24 +202,54 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
                             it is InferenceEngine.State.Error
                     }
                 }
-                if (e.state.value !is InferenceEngine.State.Initialized) e.cleanUp()
-                val ticker = scope.launch {
-                    while (isActive) {
-                        delay(3000)
-                        val sec = (SystemClock.elapsedRealtime() - start) / 1000
-                        js("window.__llmSt(${q(id)},'Carregando $fileLabel GB • ${sec}s (primeira carga pode demorar)')")
-                    }
+                if (e.state.value is InferenceEngine.State.Error) {
+                    e.cleanUp()
+                    loadedModelPath = null
+                    loadedAdapterKey = null
                 }
-                try { e.loadModel(f.absolutePath) } finally { ticker.cancel() }
-                if(lora.isNotBlank()) {
-                    val lf=File(loraDir,File(lora).name)
-                    if(!lf.exists()) throw Exception("LoRA não encontrado. Adicione o arquivo GGUF de novo.")
-                    js("window.__llmSt(${q(id)},'Aplicando LoRA...')")
-                    e.loadLoraAdapter(lf.absolutePath,loraScale)
+                val adapterPath = if (lora.isBlank()) "" else File(loraDir, File(lora).name).absolutePath
+                if (adapterPath.isNotEmpty() && !File(adapterPath).exists()) {
+                    throw Exception("LoRA não encontrado. Adicione o arquivo GGUF de novo.")
+                }
+                val adapterKey = if (adapterPath.isEmpty()) "" else adapterPath + "@" + loraScale
+                val mustReload = loadedModelPath != f.absolutePath || loadedAdapterKey != adapterKey
+                if (e.state.value is InferenceEngine.State.ModelReady && mustReload) {
+                    js("window.__llmSt(${q(id)},'Preparando para trocar o modelo/LoRA...')")
+                    e.cleanUp()
+                    loadedModelPath = null
+                    loadedAdapterKey = null
+                }
+                if (e.state.value is InferenceEngine.State.Initialized) {
+                    val start = SystemClock.elapsedRealtime()
+                    js("window.__llmSt(${q(id)},'Carregando modelo local de $fileLabel GB pela primeira vez...')")
+                    val ticker = scope.launch {
+                        while (isActive) {
+                            delay(3000)
+                            val sec = (SystemClock.elapsedRealtime() - start) / 1000
+                            js("window.__llmSt(${q(id)},'Primeiro carregamento: $fileLabel GB • ${sec}s')")
+                        }
+                    }
+                    try { e.loadModel(f.absolutePath) } finally { ticker.cancel() }
+                    loadedModelPath = f.absolutePath
+                    loadedAdapterKey = ""
+                } else if (e.state.value is InferenceEngine.State.ModelReady) {
+                    js("window.__llmSt(${q(id)},'Modelo já carregado; preparando a conversa...')")
+                }
+                if (e.state.value !is InferenceEngine.State.ModelReady) {
+                    throw Exception("Motor local em estado inesperado (${e.state.value.javaClass.simpleName}); tente novamente.")
+                }
+                if (adapterKey != loadedAdapterKey) {
+                    if (adapterPath.isNotEmpty()) {
+                        js("window.__llmSt(${q(id)},'Aplicando LoRA...')")
+                        e.loadLoraAdapter(adapterPath, loraScale)
+                    }
+                    loadedAdapterKey = adapterKey
                 }
                 e.setTemperature(temperature)
+                // Resets only the per-turn KV conversation state; the GGUF weights
+                // remain resident, so later messages do not load the file again.
                 e.setSystemPrompt(if (system.isBlank()) "Você é um assistente." else system)
-                js("window.__llmSt(${q(id)},'Gerando resposta...')")
+                js("window.__llmSt(${q(id)},'Gerando resposta local...')")
                 e.sendUserPrompt(user, maxTokens).collect { tok ->
                     js("window.__llmTok(${q(id)},${q(tok)})")
                 }
@@ -227,14 +258,20 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
                 js("window.__llmDone(${q(id)})")
                 throw c
             } catch (t: Throwable) {
+                if (engine?.state?.value is InferenceEngine.State.Error) {
+                    loadedModelPath = null
+                    loadedAdapterKey = null
+                }
                 if (t is OutOfMemoryError) {
-                    js("window.__llmErr(${q(id)},'Sem memória suficiente para abrir este GGUF. Use um modelo menor (3B–4B, Q4) ou feche apps e tente novamente.')")
+                    js("window.__llmErr(${q(id)},'O Android ficou sem memória durante a carga. Tente um modelo menor ou reinicie o telefone.')")
                 } else {
                     js("window.__llmErr(${q(id)},${q(t.message ?: t.toString())})")
                 }
             }
         }
     }
+
 }
+
 
 
