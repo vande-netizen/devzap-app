@@ -695,8 +695,17 @@ async function askNative(c,persona,code,ch,um,status){
   const hist=prev.map(m=>(m.role==="user"?"Usuário: ":"Assistente: ")+m.text.replace(/```[\s\S]*?(```|$)/g,"[código]").slice(0,600)).join("\n");
   const user=(hist?"Conversa até agora:\n"+hist+"\n\n":"")+um.slice(0,12000);
   const id="n"+Date.now();let out="";
+  const live={role:"assistant",text:"⏳ Preparando o modelo local…",time:Date.now()};ch.push(live);save();if(S.cur===c.id)renderMsgs();
+  let queued=false;
+  const paint=()=>{if(S.cur===c.id&&!queued){queued=true;requestAnimationFrame(()=>{queued=false;if(S.cur===c.id)renderMsgs()})}};
+  const removeLive=()=>{const i=ch.indexOf(live);if(i>=0)ch.splice(i,1);save();if(S.cur===c.id)renderMsgs()};
   return new Promise((ok,no)=>{
-    NATIVE_RUN[id]={tok:t=>{out+=t;status("✍ "+out.length+" caracteres (modelo local)")},st:t=>status("📱 "+t),done:()=>ok(out.trim()||"(sem resposta)"),err:m=>no(new Error(m))};
+    NATIVE_RUN[id]={
+      tok:t=>{out+=t;live.text=out||"⏳ Gerando resposta…";status("✍ Gerando resposta local… "+out.length+" caracteres");paint()},
+      st:t=>{status("📱 "+t);if(!out){live.text="⏳ "+t;paint()}},
+      done:()=>{removeLive();ok(out.trim()||"(sem resposta)")},
+      err:m=>{removeLive();no(new Error(m))}
+    };
     window.DevZapLLM.generate(id,c.ocModel,c.lora||"",+c.loraScale||.7,+c.temperature||.85,sys,user,Math.max(+c.len||700,128));
   });
 }
@@ -1221,5 +1230,6 @@ else {S.cur=null;renderList();}
 </script>
 </body>
 </html>
+
 
 
