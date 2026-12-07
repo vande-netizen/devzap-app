@@ -2,7 +2,6 @@ package com.devzap.app
 
 import android.net.Uri
 import android.os.Build
-import android.app.ActivityManager
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -187,17 +186,11 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
                 if (!supported()) throw Exception("Precisa de Android 13+ e processador arm64.")
                 val f = File(dir, File(model).name)
                 if (!f.exists()) throw Exception("Modelo não encontrado. Adicione o .gguf em Editar.")
-                val mem = ActivityManager.MemoryInfo()
-                (act.getSystemService(android.content.Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mem)
+                // Do not reject GGUF files using a file-size/RAM heuristic: mmap and backend
+                // allocation differ by model/device, and a false threshold blocks valid models.
                 val fileBytes = f.length()
                 val fileGb = fileBytes.toDouble() / 1_000_000_000.0
                 val fileLabel = String.format(java.util.Locale.US, "%.2f", fileGb)
-                val requiredFree = maxOf(1200L * 1024L * 1024L, minOf(4L * 1024L * 1024L * 1024L, fileBytes / 2 + 1200L * 1024L * 1024L))
-                if (mem.availMem < requiredFree) {
-                    val freeMb = (mem.availMem / (1024L * 1024L)).toInt()
-                    val needMb = (requiredFree / (1024L * 1024L)).toInt()
-                    throw Exception("Pouca memória disponível para este modelo ($freeMb MB livres; estimativa mínima $needMb MB). Feche outros apps ou use um GGUF menor (3B–4B, Q4). Evitei iniciar para reduzir o risco de o Android fechar o DevZap.")
-                }
                 val start = SystemClock.elapsedRealtime()
                 js("window.__llmSt(${q(id)},'Preparando modelo local de $fileLabel GB...')")
                 val e = AiChat.getInferenceEngine(act)
