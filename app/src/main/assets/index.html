@@ -1215,8 +1215,11 @@ $("send").onclick=send;
 $("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&innerWidth>800){e.preventDefault();send()}});
 $("inp").addEventListener("input",e=>{e.target.style.height="42px";e.target.style.height=Math.min(e.target.scrollHeight,130)+"px"});
 renderList();loadModels();
-S.cur=null;
+const resumeId=S.cur;
+if(resumeId&&S.contacts.some(c=>c.id===resumeId))open(resumeId);
+else {S.cur=null;renderList();}
 </script>
 </body>
 </html>
+
 
