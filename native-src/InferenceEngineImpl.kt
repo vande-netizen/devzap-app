@@ -249,8 +249,7 @@ internal class InferenceEngineImpl private constructor(
 
             processUserPrompt(message, predictLength).let { result ->
                 if (result != 0) {
-                    Log.e(TAG, "Failed to process user prompt: $result")
-                    return@flow
+                    throw IOException("Failed to process user prompt: $result")
                 }
             }
 
@@ -266,9 +265,11 @@ internal class InferenceEngineImpl private constructor(
             } else {
                 Log.i(TAG, "Assistant generation complete. Awaiting user prompt...")
             }
+            _readyForSystemPrompt = true
             _state.value = InferenceEngine.State.ModelReady
         } catch (e: CancellationException) {
             Log.i(TAG, "Assistant generation's flow collection cancelled.")
+            _readyForSystemPrompt = true
             _state.value = InferenceEngine.State.ModelReady
             throw e
         } catch (e: Exception) {
@@ -341,3 +342,4 @@ internal class InferenceEngineImpl private constructor(
         llamaScope.cancel()
     }
 }
+
