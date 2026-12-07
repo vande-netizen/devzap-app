@@ -2,6 +2,10 @@ package com.devzap.app
 
 import android.net.Uri
 import android.os.Build
+import android.app.ActivityManager
+import android.os.SystemClock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -183,7 +187,19 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
                 if (!supported()) throw Exception("Precisa de Android 13+ e processador arm64.")
                 val f = File(dir, File(model).name)
                 if (!f.exists()) throw Exception("Modelo não encontrado. Adicione o .gguf em Editar.")
-                js("window.__llmSt(${q(id)},'Carregando o modelo...')")
+                val mem = ActivityManager.MemoryInfo()
+                (act.getSystemService(android.content.Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mem)
+                val fileBytes = f.length()
+                val fileGb = fileBytes.toDouble() / 1_000_000_000.0
+                val fileLabel = String.format(java.util.Locale.US, "%.2f", fileGb)
+                val requiredFree = maxOf(1200L * 1024L * 1024L, minOf(4L * 1024L * 1024L * 1024L, fileBytes / 2 + 1200L * 1024L * 1024L))
+                if (mem.availMem < requiredFree) {
+                    val freeMb = (mem.availMem / (1024L * 1024L)).toInt()
+                    val needMb = (requiredFree / (1024L * 1024L)).toInt()
+                    throw Exception("Pouca memória disponível para este modelo ($freeMb MB livres; estimativa mínima $needMb MB). Feche outros apps ou use um GGUF menor (3B–4B, Q4). Evitei iniciar para reduzir o risco de o Android fechar o DevZap.")
+                }
+                val start = SystemClock.elapsedRealtime()
+                js("window.__llmSt(${q(id)},'Preparando modelo local de $fileLabel GB...')")
                 val e = AiChat.getInferenceEngine(act)
                 withTimeout(90000) {
                     e.state.first {
@@ -193,7 +209,14 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
                     }
                 }
                 if (e.state.value !is InferenceEngine.State.Initialized) e.cleanUp()
-                e.loadModel(f.absolutePath)
+                val ticker = scope.launch {
+                    while (isActive) {
+                        delay(3000)
+                        val sec = (SystemClock.elapsedRealtime() - start) / 1000
+                        js("window.__llmSt(${q(id)},'Carregando $fileLabel GB • ${sec}s (primeira carga pode demorar)')")
+                    }
+                }
+                try { e.loadModel(f.absolutePath) } finally { ticker.cancel() }
                 if(lora.isNotBlank()) {
                     val lf=File(loraDir,File(lora).name)
                     if(!lf.exists()) throw Exception("LoRA não encontrado. Adicione o arquivo GGUF de novo.")
@@ -211,9 +234,14 @@ class LlmBridge(private val act: MainActivity, private val web: WebView) {
                 js("window.__llmDone(${q(id)})")
                 throw c
             } catch (t: Throwable) {
-                js("window.__llmErr(${q(id)},${q(t.message ?: t.toString())})")
+                if (t is OutOfMemoryError) {
+                    js("window.__llmErr(${q(id)},'Sem memória suficiente para abrir este GGUF. Use um modelo menor (3B–4B, Q4) ou feche apps e tente novamente.')")
+                } else {
+                    js("window.__llmErr(${q(id)},${q(t.message ?: t.toString())})")
+                }
             }
         }
     }
 }
+
 
